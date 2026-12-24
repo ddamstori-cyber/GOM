@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GOM 별 등급표</title>
+<script>
+/*DATA*/
+</script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<style>
+:root{--ink:#f0eee9;--dim:#a6a7b2;--line:rgba(215,220,240,.17);--bg:#06070c;--gold:#ffd05a}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+html{background:var(--bg)}html,body{margin:0;color:var(--ink);font-family:"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;font-size:15px;line-height:1.5}
+body{min-height:100vh;min-height:100dvh;overflow-x:hidden}
+canvas{position:fixed;inset:0;display:block;z-index:-1}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--gold);outline-offset:-2px;border-radius:8px}
+#wrap{position:relative;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;padding:24px 24px 40px;transition:opacity .35s}
+section h1{margin:0;font-size:26px;line-height:1.25;font-weight:700}
+#stars{display:flex;flex-direction:column;min-height:calc(100vh - 24px);min-height:calc(100dvh - 24px);padding-bottom:104px}#tbl{flex:1;display:grid;grid-template-columns:76px 1fr}
+#keys,#grid li{display:grid;grid-template-rows:subgrid;grid-row:span 5}
+#tbl{grid-template-rows:minmax(240px,1fr) auto auto auto minmax(72px,auto)}
+#keys{margin:0;color:var(--dim);font-size:13px}#keys span{padding:11px 0;border-top:1px solid var(--line)}#keys span:first-child{border:0}
+#grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(7,1fr);grid-template-rows:subgrid;grid-row:span 5}
+.stage{width:100%;height:100%;padding:0;touch-action:pan-y;cursor:grab}.stage:active{cursor:grabbing}
+#planets{padding-top:32px;border-top:1px solid var(--line)}#wait{margin:4px 0 0;color:var(--dim)}
+#ptbl{display:grid;grid-template-columns:190px 1fr;margin-top:12px}#pkeys{display:grid;grid-template-rows:1fr 1fr}#pkeys p{margin:0 0 66px;align-self:center;color:var(--dim);font-size:14px;padding-right:16px}#pkeys b{display:block;color:var(--ink);font-size:19px}
+#pgrid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:.7fr .85fr 1.1fr 1.35fr}#pgrid .stage{height:clamp(210px,33vh,320px);display:block}#pgrid p{margin:0 0 20px;text-align:center}#pgrid b{display:block;color:var(--ink);font-size:17px}#pgrid .k{display:none}
+#grid li>:not(.stage){margin:0;padding:10px 10px 10px 0;border-top:1px solid var(--line)}
+#grid h2{font-size:19px;font-weight:700;line-height:1.35}.num{font-variant-numeric:tabular-nums}.look{font-size:14px;color:var(--dim)}.who.none{color:#74757f}.k{display:none}
+#ctl{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:28px;transition:opacity .3s;width:min(620px,calc(100vw - 32px));padding:10px 20px;background:rgba(14,16,24,.92);border:1px solid var(--line);border-radius:10px;z-index:3}
+#ctl label{flex:1;display:grid;grid-template-columns:1fr auto;font-size:14px}#ctl i{font-style:normal;color:var(--dim);margin-left:8px}#ctl output{color:var(--dim)}#ctl input{grid-column:1/-1;width:100%;margin:0;height:24px;accent-color:var(--gold)}
+#ctl.away{opacity:0;pointer-events:none;visibility:hidden}
+#energy{-webkit-appearance:none;appearance:none;background:none}
+#energy::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#4a1c22,#8f2a22 20%,#e0532a 40%,#f79a3c 60%,#ffd05a 74%,#7fe0cc 87%,#4a90ff)}
+#energy::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#4a1c22,#8f2a22 20%,#e0532a 40%,#f79a3c 60%,#ffd05a 74%,#7fe0cc 87%,#4a90ff)}
+#energy::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-5px;border-radius:50%;background:var(--ink);border:3px solid var(--bg)}
+#energy::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:var(--ink);border:3px solid var(--bg)}
+#panel{position:fixed;inset:0 0 92px;display:grid;grid-template-columns:1.55fr 1fr;align-items:center;opacity:0;pointer-events:none;visibility:hidden;transition:opacity .4s;z-index:2}
+#spin{height:100%;touch-action:none;cursor:grab}#spin:active{cursor:grabbing}
+#info{padding-right:clamp(24px,6vw,96px)}#info h1{margin:0 0 6px;font-size:clamp(44px,6vw,80px);line-height:1.1;font-weight:700}#info .look{margin:0 0 24px;font-size:18px;color:var(--ink)}
+#info dl{display:grid;grid-template-columns:auto 1fr;gap:8px 24px;margin:0 0 28px}#info dt{color:var(--dim)}#info dd{margin:0}
+#nav{display:flex;flex-wrap:wrap;gap:8px}#nav button{min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:8px}#wake{background:var(--ink);color:#0a0c14;font-weight:600;flex:1 0 100%;margin-bottom:4px}#nav #wake:hover{background:#fff}#nav button:hover{background:rgba(215,220,240,.1)}
+.detail #wrap{opacity:0;pointer-events:none}.detail #panel{opacity:1;pointer-events:auto;visibility:visible}.detail{overflow:hidden}
+#err{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;background:var(--bg);z-index:9}
+@media(max-width:900px){
+ #wrap{padding:20px 16px 40px}#stars{min-height:0;padding-bottom:32px}#ptbl{grid-template-columns:1fr}#pkeys{display:none}#pgrid{grid-template-columns:1fr 1fr;grid-template-rows:repeat(4,auto);grid-auto-flow:column}#pgrid .stage{height:170px}#pgrid .k{display:inline;font-size:inherit;color:inherit;margin-right:6px}#tbl{display:block}#keys{display:none}
+ #grid{grid-template-columns:1fr 1fr;grid-template-rows:none;gap:0 16px}#grid li{display:block;padding-bottom:20px}.stage{height:190px}
+ #grid li>:not(.stage){border:0;padding:2px 0}.k{display:inline;color:var(--dim);margin-right:8px;font-size:13px}
+ #ctl{gap:14px;padding:10px 14px}#ctl label{font-size:13px}#ctl i{display:block;margin:0;font-size:12px}
+ #panel{grid-template-columns:1fr;grid-template-rows:1fr auto;inset:0 0 104px}#info{padding:0 20px 12px}#info .look{margin-bottom:12px;font-size:16px}#info dl{margin-bottom:14px}
+}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <section id="stars"><h1>항성 7등급</h1>
+  <div id="tbl"><div id="keys" aria-hidden="true"><span></span><span>등급</span><span>밝기</span><span>모습</span><span>지금 해당</span></div><ul id="grid"></ul></div></section>
+  <section id="planets"><h1>행성</h1><p id="wait"></p>
+  <div id="ptbl"><div id="pkeys" aria-hidden="true"><p><b>활성</b>미션을 받아 움직이는 중</p><p><b>비활성</b>아직 움직이지 않음</p></div><ul id="pgrid"></ul></div></section>
+</div>
+<section id="panel"><div id="spin"></div><div id="info"><h1></h1><p class="look"></p><dl><dt id="pk">밝기</dt><dd id="pb"></dd><dt>지금 해당</dt><dd id="pw"></dd></dl>
+  <div id="nav"><button id="wake" hidden></button><button id="prev">이전</button><button id="next">다음</button><button id="close">표로 돌아가기</button></div></div></section>
+<div id="ctl">
+  <label><span>항성 크기<i>영향력</i></span><output id="sizev">대</output><input id="size" type="range" min="0" max="3" step="1" value="2"></label>
+  <label><span>항성 색<i>남은 에너지</i></span><output id="energyv">보통</output><input id="energy" type="range" min="0" max="1" step="0.01" value="0.74"></label>
+</div>
+<div id="err">이 브라우저에서는 3D 화면을 열 수 없어요. 크롬이나 엣지에서 하드웨어 가속을 켜고 다시 열어주세요.</div>
+<script>/*BUNDLE*/</script>
+</body>
+</html>
