@@ -4,7 +4,7 @@ float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
  return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
  mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fbm(vec3 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*n3(p);p=p*2.03+7.1;a*=.5;}return s;}`;
-export const STAR=`varying vec3 vO,vN,vP;uniform float uT,uE,uA,uHot,uSpot,uCrust,uSeed;uniform vec3 uTint;
+export const STAR=`varying vec3 vO,vN,vP;uniform float uT,uE,uA,uHot,uSpot,uCrust,uSeed,uSil;uniform vec3 uTint;
 float h(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
  return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
@@ -17,9 +17,11 @@ void main(){
  float big=fbm(o*2.4+w*1.7+uT*.02),fine=.42*fbm(o*9.+w*3.-uT*.07)+.40*cell(o*13.+w*2.2,uT*.22)+.30*cell(o*29.+w*3.,uT*.35);
  float s=smoothstep(.28,.74,big)*.62+smoothstep(.3,.7,fine)*.38;
  vec3 deep=uTint*uTint*uTint*.34,lite=mix(uTint,vec3(1.),.03+.34*uHot*uHot*uHot);
+ /* 은색: 가운데는 희고 가장자리로 갈수록 푸르다. 무늬는 금색보다 잔잔하다 */
+ if(uSil>.5){float co=pow(m,1.5);s=mix(s,smoothstep(.30,.72,big*.8+fbm(o*17.+w*4.-uT*.05)*.2),.72);deep=mix(uTint*uTint*.42,mix(uTint,vec3(1.),.35)*.78,co);lite=mix(uTint*uTint,vec3(1.),.12+.86*co);}
  float con=mix(1.,.78,smoothstep(.6,1.,uHot));
  vec3 c=mix(deep,lite,mix(1.,s,con))*(.20+1.35*uHot*uHot)*(.38+.72*pow(m,.6));
- c+=uTint*pow(f,3.)*uHot*.75;
+ c*=1.+.55*uSil;c+=uTint*pow(f,3.)*uHot*.75;
  float sp=smoothstep(.60,.70,fbm(o*2.9+31.))*uSpot,pen=smoothstep(.52,.66,fbm(o*2.9+31.))*uSpot;
  c*=1.-.55*pen;c=mix(c,uTint*uTint*.025,sp*.92);
  float rd=1.-abs(2.*fbm(o*2.3+w*1.1)-1.);

@@ -39,34 +39,37 @@ export const SURFACE_VERT = `varying vec3 vO,vN,vP;uniform sampler2D tH;uniform 
 void main(){vec3 o=normalize(position);vec2 u=vec2(atan(o.z,o.x)/6.2831853+.5,asin(clamp(o.y,-1.,1.))/3.14159265+.5);vec4 t=textureLod(tH,u,2.5);
  vO=o;vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(o*(1.+mix(t.r,t.b,uAct)*.9),1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
 export const SURFACE = `varying vec3 vO,vN,vP;uniform mat4 modelMatrix;uniform sampler2D tH,tD,tA,tC;
-uniform vec3 uSun,uSunCol,uOn,uOff;uniform float uSunI,uT,uA,uSeed,uAct;uniform int uMe,uStar;uniform vec4 uBody[NB];${NOISE}
+uniform vec3 uLitC[3],uOn,uOff;uniform float uSunI,uT,uA,uSeed,uAct,uFall;uniform int uMe;uniform vec4 uBody[NB],uLit[3];uniform float uIs[NB];${NOISE}
 vec2 uvOf(vec3 o){return vec2(atan(o.z,o.x)/6.2831853+.5,asin(clamp(o.y,-1.,1.))/3.14159265+.5);}
 void main(){vec3 o=normalize(vO);vec2 u=uvOf(o),gx=dFdx(u),gy=dFdy(u);vec2 f=vec2(fract(u.x+.5),u.y),fx=dFdx(f),fy=dFdy(f);if(abs(fx.x)+abs(fy.x)<abs(gx.x)+abs(gy.x)){gx=fx;gy=fy;}
  mat3 M=mat3(modelMatrix);M=mat3(normalize(M[0]),normalize(M[1]),normalize(M[2]));
- vec3 G=normalize(vN),S=uSun-vP,L=normalize(S),Vw=normalize(cameraPosition-vP);float dl=length(S),gl=dot(G,L),f1=1.-max(dot(G,Vw),0.);
- float sh=1.;for(int i=0;i<NB;i++){if(i==uMe||i==uStar)continue;vec3 b=uBody[i].xyz-vP;float t=dot(b,L);if(t>0.&&t<dl){float q=length(b-L*t),R=uBody[i].w,p=.10+t/dl*.75;sh*=mix(1.,smoothstep(R-p*.6,R+p,q),.9);}}
- float I=uSunI*sh/(1.+dl*dl*.004);
+ vec3 G=normalize(vN),Vw=normalize(cameraPosition-vP);float f1=1.-max(dot(G,Vw),0.);
  float grow=clamp(uAct*1.5-.5*fbm(o*1.6+uSeed+40.),0.,1.);grow=smoothstep(0.,.8,grow);
  vec4 D=textureGrad(tD,u,gx,gy),A=textureGrad(tA,u,gx,gy);vec3 nD=D.xyz*2.-1.,nA=A.xyz*2.-1.;
  /* 가까이 볼 때만 보이는 잔결 */
  float px=length(fwidth(o)),fine=smoothstep(.010,.0022,px);if(fine>0.){vec3 q=o*95.;float e=.35,n0=n3(q)+.5*n3(q*2.7);vec3 g=vec3(n3(q+vec3(e,0,0))+.5*n3((q+vec3(e,0,0))*2.7),n3(q+vec3(0,e,0))+.5*n3((q+vec3(0,e,0))*2.7),n3(q+vec3(0,0,e))+.5*n3((q+vec3(0,0,e))*2.7))-n0;nD-=g*.20*fine;nA-=g*.10*fine;D.a+=(n0-.75)*.05*fine;}
  vec3 No=normalize(mix(nD,nA,grow)),N=normalize(M*No);
- /* 낮은 해가 만드는 분화구와 산의 그림자 */
- vec3 Lo=L*M;vec4 h0=textureGrad(tH,u,gx,gy);float hh=mix(h0.r,h0.b,grow),self=1.;
- if(gl>-.1&&gl<.75)for(int k=1;k<=9;k++){float t=.0035*float(k*k)*.55+.003;vec3 p=o*(1.+hh+.0006)+Lo*t;float l=length(p);vec4 s=textureLod(tH,uvOf(p/l),0.);self=min(self,smoothstep(-.0032,-.0002,l-1.-mix(s.r,s.b,grow)));}
- self=mix(1.,self,smoothstep(-.06,.05,gl)*smoothstep(.72,.42,gl));
- float nd=max(dot(N,L),0.)*smoothstep(-.10,.10,gl),nv=max(dot(N,Vw),0.);
- /* 비활성: 먼지 덮인 돌. 빛을 고르게 흩뿌린다 */
- vec3 off=uOff*(D.a*2.)*1.02;float dust=nd*mix(1.,2./(1.+nv/max(nd,.05)),.35);vec3 cD=off*dust*1.42;
- /* 활성: 바다, 땅, 구름 */
+ vec4 h0=textureGrad(tH,u,gx,gy);float hh=mix(h0.r,h0.b,grow),nv=max(dot(N,Vw),0.);
+ vec3 off=uOff*(D.a*2.)*1.02;
  float ld=A.a,land=smoothstep(.492,.512,ld),lum=dot(uOn,vec3(.3,.5,.2));vec3 soft=mix(uOn,vec3(lum),.14);
  vec3 sea=mix(soft*.46,soft*.80,smoothstep(.36,.495,ld)),soil=mix(soft*.96,mix(soft,vec3(.58,.66,.74),.42),smoothstep(.51,.64,ld))*(.84+.34*clamp(h0.b*60.,0.,1.));
- float slow=uT*.0016;vec2 cu=u-vec2(slow,0.);float cl=textureGrad(tC,cu,gx,gy).r;vec3 lt=normalize(Lo-o*dot(Lo,o)+1e-5);vec2 du=uvOf(normalize(o+lt*.022))-u;du.x-=floor(du.x+.5);
- float cs=textureGrad(tC,cu+du,gx,gy).r,cb=textureGrad(tC,cu+du*.35,gx,gy).r;
- vec3 on=mix(sea,soil,land)*nd*1.38*(1.-.55*cs);vec3 Hv=normalize(L+Vw);vec3 Ns=normalize(mix(G,N,.25));float sp=pow(max(dot(Ns,Hv),0.),130.)*1.3+pow(max(dot(Ns,Hv),0.),18.)*.16;on+=vec3(.92,.96,1.)*sp*(1.-land)*(1.-cl)*step(0.,gl);
- float cg=smoothstep(-.10,.95,gl);vec3 cc=vec3(.88,.92,.97)*cg*(1.02+(cl-cb)*1.1);on=mix(on,cc,clamp(cl*1.05,0.,.96));
- vec3 c=mix(cD,on,grow)*mix(self,1.,grow*cl);
- float day=smoothstep(-.25,.7,gl);c*=uSunCol*I;c+=I*vec3(.52,.68,.88)*(pow(f1,3.4)*.62+pow(f1,1.4)*.06)*day*grow;
+ float slow=uT*.0016;vec2 cu=u-vec2(slow,0.);float cl=textureGrad(tC,cu,gx,gy).r;vec3 c=vec3(0.);
+ for(int k=0;k<3;k++){float P=uLit[k].w;if(P<.004)continue;vec3 S=uLit[k].xyz-vP;float dl=length(S);vec3 L=S/dl;float gl=dot(G,L);
+  float sh=1.;for(int i=0;i<NB;i++){if(i==uMe||uIs[i]>.5)continue;vec3 b=uBody[i].xyz-vP;float t=dot(b,L);if(t>0.&&t<dl){float q=length(b-L*t),R=uBody[i].w,p=.10+min(t/dl*.75,t*.12);sh*=mix(1.,smoothstep(R-p*.6,R+p,q),.9);}}
+  float I=uSunI*P*sh/(1.+dl*dl*uFall);
+  /* 낮은 해가 만드는 분화구와 산의 그림자 */
+  vec3 Lo=L*M;float self=1.;
+  if(gl>-.1&&gl<.75&&I>.05)for(int k2=1;k2<=9;k2++){float t=.0035*float(k2*k2)*.55+.003;vec3 p=o*(1.+hh+.0006)+Lo*t;float l=length(p);vec4 s=textureLod(tH,uvOf(p/l),0.);self=min(self,smoothstep(-.0032,-.0002,l-1.-mix(s.r,s.b,grow)));}
+  self=mix(1.,self,smoothstep(-.06,.05,gl)*smoothstep(.72,.42,gl));
+  float nd=max(dot(N,L),0.)*smoothstep(-.10,.10,gl);
+  /* 비활성: 먼지 덮인 돌. 빛을 고르게 흩뿌린다 */
+  float dust=nd*mix(1.,2./(1.+nv/max(nd,.05)),.35);vec3 cD=off*dust*1.42;
+  /* 활성: 바다, 땅, 구름 */
+  vec3 lt=normalize(Lo-o*dot(Lo,o)+1e-5);vec2 du=uvOf(normalize(o+lt*.022))-u;du.x-=floor(du.x+.5);
+  float cs=textureGrad(tC,cu+du,gx,gy).r,cb=textureGrad(tC,cu+du*.35,gx,gy).r;
+  vec3 on=mix(sea,soil,land)*nd*1.38*(1.-.55*cs);vec3 Hv=normalize(L+Vw);vec3 Ns=normalize(mix(G,N,.25));float sp=pow(max(dot(Ns,Hv),0.),130.)*1.3+pow(max(dot(Ns,Hv),0.),18.)*.16;on+=vec3(.92,.96,1.)*sp*(1.-land)*(1.-cl)*step(0.,gl);
+  float cg=smoothstep(-.10,.95,gl);vec3 cc=vec3(.88,.92,.97)*cg*(1.02+(cl-cb)*1.1);on=mix(on,cc,clamp(cl*1.05,0.,.96));
+  float day=smoothstep(-.25,.7,gl);c+=mix(cD,on,grow)*mix(self,1.,grow*cl)*uLitC[k]*I+I*vec3(.52,.68,.88)*(pow(f1,3.4)*.62+pow(f1,1.4)*.06)*day*grow;}
  /* 어두운 쪽 보조광 */
  vec3 base=mix(off,mix(mix(sea,soil,land),vec3(.80,.86,.93),cl*.8),grow);c+=base*(.055+.16*nv);c+=uOn*pow(f1,3.)*.20*grow+vec3(.035,.042,.06)*pow(f1,4.);
  float gy2=dot(c,vec3(.3,.55,.15));c=mix(vec3(gy2),c,.66)*.94;gl_FragColor=vec4(c*uA,1.);}`;

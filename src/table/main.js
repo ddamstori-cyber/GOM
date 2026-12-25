@@ -31,9 +31,9 @@ composer.addPass(new RenderPass(scene, camera));
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(2, 2), 0.26, 0.55, 0.92));
 composer.addPass(new OutputPass());
 
-const RAMP = [[0, '#4a1c22'], [0.2, '#8f2a22'], [0.4, '#e0532a'], [0.6, '#f79a3c'], [0.74, '#ffd05a'], [0.87, '#7fe0cc'], [1, '#4a90ff']].map(([k, c]) => [k, new THREE.Color(c)]);
-const ramp = (e, o) => { for (let i = 1; i < RAMP.length; i++) if (e <= RAMP[i][0]) return o.lerpColors(RAMP[i - 1][1], RAMP[i][1], (e - RAMP[i - 1][0]) / (RAMP[i][0] - RAMP[i - 1][0])); return o.copy(RAMP.at(-1)[1]); };
-const uT = { value: 0 }, uTint = { value: new THREE.Color('#ffd05a') }, uE = { value: 0.74 };
+/* 항성 색: 0 톤다운(금색), 1 활성(청백색) */
+const GOLD = new THREE.Color('#ffd05a'), SILVER = new THREE.Color('#b4c8ff'), ramp = (e, o) => o.lerpColors(GOLD, SILVER, e);
+const uT = { value: 0 }, uTint = { value: new THREE.Color('#ffd05a') }, uE = { value: 1 };
 const NOISE = `
 float h(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
@@ -48,9 +48,10 @@ void main(){
  float big=fbm(o*2.4+w*1.7+uT*.02),fine=fbm(o*9.+w*3.-uT*.07);
  float s=smoothstep(.28,.74,big)*.62+smoothstep(.3,.7,fine)*.38;
  vec3 deep=uTint*uTint*uTint*.34,lite=mix(uTint,vec3(1.),.03+.34*uHot*uHot*uHot);
+ float co=pow(m,1.5);s=mix(s,smoothstep(.30,.72,big*.8+fbm(o*17.+w*4.-uT*.05)*.2),.72*uE);deep=mix(deep,mix(uTint*uTint*.42,mix(uTint,vec3(1.),.35)*.78,co),uE);lite=mix(lite,mix(uTint*uTint,vec3(1.),.12+.86*co),uE);
  float con=mix(1.,.78,smoothstep(.6,1.,uHot));
  vec3 c=mix(deep,lite,mix(1.,s,con))*(.20+1.35*uHot*uHot)*(.38+.72*pow(m,.6));
- c+=uTint*pow(f,3.)*uHot*.75;
+ c*=1.+.55*uE;c+=uTint*pow(f,3.)*uHot*.75;
  float sp=smoothstep(.60,.70,fbm(o*2.9+31.))*uSpot,pen=smoothstep(.52,.66,fbm(o*2.9+31.))*uSpot;
  c*=1.-.55*pen;c=mix(c,uTint*uTint*.025,sp*.92);
  float rd=1.-abs(2.*fbm(o*2.3+w*1.1)-1.);
@@ -122,9 +123,9 @@ const bodies = data.map((d, i) => {
 }
 
 /* ---------- 상태 ---------- */
-let W = 1, H = 1, wide = true, sel = -1, size = 2, energy = 0.74, showSize = 0.82;
+let W = 1, H = 1, wide = true, sel = -1, size = 2, energy = 1, showSize = 0.82;
 const SC = [0.5, 0.66, 0.82, 1];
-const names = e => e > 0.8 ? '활력' : e > 0.5 ? '보통' : '지침';
+const names = e => e ? '활성' : '톤다운';
 function open(i) {
   sel = (i + data.length) % data.length; const d = data[sel], p = $('#panel');
   p.querySelector('h1').textContent = d.이름; p.querySelector('.look').textContent = d.모습;
