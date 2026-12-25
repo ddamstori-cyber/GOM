@@ -7,7 +7,9 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { STAR, HALO, AIR } from './shaders.js';
 import { SURFACE, SURFACE_VERT, createMaps } from './surface.js';
 import { createStyle } from './styles.js';
-import { read, events, sysAt, posAt, FALL } from './observe.js';
+import { createFake } from './fake.js';
+import { createBeam, BANDS, BANDS_VERT } from './cast.js';
+import { read, events, sysAt, posAt, FALL, SPILL } from './observe.js';
 const $ = s => document.querySelector(s), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ease = x => { x = clamp(x); return x * x * x * (x * (x * 6 - 15) + 10); };
 const list = window.성계, S = window.설정, NB = list.length, TURNS = S.공전수;
@@ -40,32 +42,38 @@ const FLAT = `varying vec2 vU;void main(){vU=position.xy;gl_Position=projectionM
 const SAT = `varying vec3 vO,vN,vP;uniform vec3 uTint;void main(){vec3 G=normalize(vN);float k=max(dot(G,normalize(cameraPosition-vP)),0.);gl_FragColor=vec4(vec3(.62,.72,.9)*(.25+.65*k)+uTint*.12,1.);}`;
 const sph = new THREE.SphereGeometry(1, 220, 150), sphS = new THREE.SphereGeometry(1, 72, 48), quad = new THREE.PlaneGeometry(2, 2), satG = new THREE.SphereGeometry(1, 20, 16), hitG = new THREE.SphereGeometry(1, 12, 8);
 const space = new THREE.Group(); scene.add(space);
-const uActs = { value: list.map(() => 0) }, uDpr = { value: 1 };
+const uBodyC = { value: list.map(d => uTints[hue(d)]) }, uActs = { value: list.map(() => 0) }, uDpr = { value: 1 };
 const per = {}; list.forEach(d => (per[d.성계 + d.궤도] ??= []).push(d));
 const seedOf = d => 3.1 + Math.max(0, Object.keys(DIA).indexOf(d.크기)) * 4.3;
-const maps = createMaps(renderer, [...new Set(list.filter(d => !SHAPE[d.종류]).map(seedOf))], window.지도크기 ?? (small ? 1536 : 2048));
+const maps = createMaps(renderer, [...new Set(list.filter(d => !SHAPE[d.종류] && !d.빛빌림 && d.모습 !== '줄무늬').map(seedOf))], window.지도크기 ?? (small ? 1536 : 2048));
 const bodies = list.map((d, i) => {
-  const sk = new THREE.Group(), s = SHAPE[d.종류], r = 0.44 * (small ? 1.35 : 1) * (DIA[d.크기] ?? 1.5), act = d.상태 === '활성' ? 1 : 0, g = new THREE.Group();
-  const u = { uT, uE, uTint: { value: uTints[hue(d)] }, uSil: { value: hue(d) === '은색' ? 1 : 0 }, uBody, uLitC: { value: Array.from({ length: 3 }, () => BEAM.금색) }, uIs, uFall, uLit: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) }, uMain: { value: V(-20, 12, 20) }, uSunI: { value: 1.9 }, uMe: { value: i }, uLv: { value: V() }, uSh: { value: 1 }, uA: { value: 1 }, uSeed: { value: s ? 6.3 : seedOf(d) }, ...(s ? {} : maps.maps[seedOf(d)]),
+  const sk = new THREE.Group(), tower = d.모습 === '등대', band = d.모습 === '줄무늬', s = tower ? [0.42, 0.13, 0, 0, 0] : SHAPE[d.종류], r = 0.44 * (small ? 1.35 : 1) * (DIA[d.크기] ?? 1.5), act = d.상태 === '활성' ? 1 : 0, g = new THREE.Group();
+  const u = { uT, uE, uTint: { value: uTints[hue(d)] }, uSil: { value: hue(d) === '은색' ? 1 : 0 }, uBody, uLitC: { value: Array.from({ length: 3 }, () => BEAM.금색) }, uIs, uFall, uLit: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) }, uMain: { value: V(-20, 12, 20) }, uSunI: { value: 1.9 }, uMe: { value: i }, uLv: { value: V() }, uSh: { value: 1 }, uA: { value: tower ? 0.72 : 1 }, uFlow: { value: 0 }, uSeed: { value: s ? 6.3 : seedOf(d) }, ...(s || d.빛빌림 || band ? {} : maps.maps[seedOf(d)]),
     uHot: { value: s?.[0] ?? 0 }, uCor: { value: (s?.[1] ?? 0) * 0.5 }, uFl: { value: s?.[2] ?? 0 }, uSpot: { value: s?.[3] ?? 0 }, uCrust: { value: s?.[4] ?? 0 },
     uAct: { value: act }, uOn: { value: new THREE.Color(S.활성색) }, uOff: { value: new THREE.Color(S.비활성색) } };
-  const mesh = new THREE.Mesh(sph, new THREE.ShaderMaterial({ defines: { NB }, vertexShader: s ? VERT : SURFACE_VERT, fragmentShader: s ? STAR : SURFACE, uniforms: u })); mesh.scale.setScalar(r); mesh.rotation.set(0.12, i, 0.16); sk.add(mesh); g.add(sk);
-  const halo = new THREE.Mesh(quad, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: u, vertexShader: FLAT, fragmentShader: s ? HALO : AIR })); halo.scale.setScalar(r * (s ? 4.6 : 1.3)); sk.add(halo);
+  const from = d.빛빌림 && list.findIndex(q => q.이름 === d.빛빌림), fake = d.빛빌림 ? createFake({ NB, r, srcR: 0.44 * (small ? 1.35 : 1) * DIA[list[from].크기], shared: { uT, uBody, uIs, uActs, uBodyC, uMe: u.uMe, uOn: u.uOn, uOff: u.uOff, uTint: { value: uTints[hue(list[from])] } } }) : null;
+  const mesh = new THREE.Mesh(sph, fake ? fake.skin : new THREE.ShaderMaterial({ defines: { NB }, vertexShader: s ? VERT : band ? BANDS_VERT : SURFACE_VERT, fragmentShader: s ? STAR : band ? BANDS : SURFACE, uniforms: u })); mesh.scale.setScalar(r); mesh.rotation.set(0.12, i, 0.16); sk.add(mesh); g.add(sk);
+  const halo = new THREE.Mesh(quad, fake ? fake.shine : new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: u, vertexShader: FLAT, fragmentShader: s ? HALO : AIR })); if (fake) scene.add(fake.band); halo.scale.setScalar(r * (s ? 4.6 : fake ? 2.2 : 1.3)); sk.add(halo);
   const hit = new THREE.Mesh(hitG, new THREE.MeshBasicMaterial({ visible: false })); hit.scale.setScalar(Math.max(r * 1.2, 0.8)); g.add(hit);
   const sm = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: SAT, uniforms: u }), sats = Array.from({ length: Math.min(5, d.에이전트 || 0) }, () => { const m = new THREE.Mesh(satG, sm); m.scale.setScalar(0.055); sk.add(m); return m; });
   scene.add(g);
   const el = document.createElement('button'); el.className = 'label'; el.textContent = d.이름; $('#labels').append(el);
-  const own = sys[d.성계], R = own.v.간격[d.궤도], mates = per[d.성계 + d.궤도], b = { hue: hue(d), sys: own, pow: POW[d.종류] ?? 0, d, i, u, g, sk, mesh, halo, hit, sats, el, r, size: 0.44 * (DIA[d.크기] ?? 1.5), R, star: !!s, act, base: act, a0: d.각도 != null ? d.각도 * Math.PI / 180 : mates.indexOf(d) / mates.length * Math.PI * 2 + [0, 2.2, -0.95, 0.75][d.궤도 % 4], n: spin(R) };
+  const own = sys[d.성계], R = own.v.간격[d.궤도], mates = per[d.성계 + d.궤도], b = { shot: { value: 0 }, band, beam: tower ? d.비춤 : null, fake, from, hue: hue(d), sys: own, pow: POW[d.종류] ?? 0, d, i, u, g, sk, mesh, halo, hit, sats, el, r, size: 0.44 * (DIA[d.크기] ?? 1.5), R, star: !!s, act, base: act, a0: d.각도 != null ? d.각도 * Math.PI / 180 : mates.indexOf(d) / mates.length * Math.PI * 2 + [0, 2.2, -0.95, 0.75][d.궤도 % 4], n: spin(R) };
   hit.userData.b = b; el.onclick = () => toggle(b); return b;
 });
-/* 궤도선 */
+bodies.forEach(b => { if (b.fake) { b.from = bodies[b.from]; b.lean = { by: b.from, d: 0.8 }; } });
+bodies.forEach(b => { if (b.beam) b.beam = b.beam.map(n => bodies.find(q => q.d.이름 === n)); });
+/* 궤도선. 줄무늬 행성의 궤도는 더 또렷하고 눈금이 있다 */
 const orbits = []; Object.values(sys).forEach(s => { [...new Set([...bodies.filter(b => b.sys === s).map(b => b.R), ...Object.values(sys).filter(c => c.up === s).map(c => c.R)])].filter(Boolean).forEach(R => orbits.push({ R, sys: s })); space.add(s.g); });
 orbits.forEach(({ R, sys: s }) => {
-  s.g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 360 }, (_, i) => V(Math.cos(i / 180 * Math.PI) * R, 0, Math.sin(i / 180 * Math.PI) * R))), new THREE.LineBasicMaterial({ color: '#8f97b0', transparent: true, opacity: 0.26, depthWrite: false })));
+  s.g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 360 }, (_, i) => V(Math.cos(i / 180 * Math.PI) * R, 0, Math.sin(i / 180 * Math.PI) * R))), new THREE.LineBasicMaterial({ color: '#8f97b0', transparent: true, opacity: bodies.some(b => b.band && b.sys === s && b.R === R) ? 0.72 : 0.26, depthWrite: false })));
+  if (bodies.some(b => b.band && b.sys === s && b.R === R)) s.g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 144 }, (_, i) => { const a = (i >> 1) / 36 * Math.PI, q = R + (i % 2 ? 0.28 : -0.28); return V(Math.cos(a) * q, 0, Math.sin(a) * q); })), new THREE.LineBasicMaterial({ color: '#8f97b0', transparent: true, opacity: 0.6, depthWrite: false })));
 });
 /* 성계의 반지름: 속한 천체와 작은 성계까지 모두 들어가는 크기 */
 const reach = s => Math.max(...bodies.filter(b => b.sys === s).map(b => b.R + 1.3), ...Object.values(sys).filter(c => c.up === s).map(c => c.R + reach(c)));
 const top = Object.values(sys).find(s => !s.up), OUT = reach(top); Object.values(sys).forEach(s => { s.r = reach(s); });
+/* 등대의 빛줄기 */
+bodies.forEach(b => { if (b.beam) { b.ray = createBeam({ r: b.r, uT, len: Math.max(...b.beam.map(q => q.R)) + b.R + 3 }); b.g.add(b.ray.g); } });
 /* 좌표 격자 */
 {
   const p = [], G = Math.ceil((OUT + 6) / 3) * 3; for (let i = -G; i <= G; i += 3) p.push(-G, 0, i, G, 0, i, i, 0, -G, i, 0, G);
@@ -142,7 +150,7 @@ STYLES.forEach(n => { const b = document.createElement('button'); b.textContent 
 const josa = (w, a, b) => ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? a : b);
 let seen = 0, turn = 0, playing = false, speed = 1, scrub = false, rate = 0, names = true, cur = null, tgt = null, zone = null, obs = [], tick = 9; const near = () => !!cur?.d;   // near: 천체 하나를 가까이 보는 중. zone: 성계 하나만 보는 중
 const ev = events(bodies, TURNS, josa), mine = [], time = $('#time'); time.max = TURNS;
-const mood = b => b.hue === '은색' ? '활성' : '톤다운', kind = b => b.star ? b.d.종류 : b.act ? '활성' : '비활성', make = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const mood = b => b.hue === '은색' ? '활성' : '톤다운', BORROW = '빛을 빌리는 중', kind = b => b.star ? b.d.종류 : b.fake ? BORROW : b.act ? '활성' : '비활성', make = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 /* 관측 대상 목록: 성계별로 묶고, 항성 먼저, 그다음 가운데부터 */
 const rank = Object.values(sys), order = [...bodies].sort((a, b) => rank.indexOf(a.sys) - rank.indexOf(b.sys) || b.star - a.star || a.R - b.R); let head = null;
 order.forEach(b => {
@@ -157,7 +165,7 @@ const marks = ev.filter(e => e.type === '가려짐').map(e => { const i = make('
 const note = text => { mine.push({ t: turn, type: '조작', text }); if (mine.length > 40) mine.shift(); tick = 9; };
 function ui() {
   const pl = playing ? '정지' : turn >= TURNS ? '다시 재생' : '재생'; $('#play').title = pl; $('#play').setAttribute('aria-label', pl); document.body.classList.toggle('playing', playing); document.body.classList.toggle('tracking', !!tgt); tick = 9;
-  $('#near').textContent = near() ? '멀리' : '가까이'; $('#vAll').setAttribute('aria-pressed', !zone); $('#vIn').setAttribute('aria-pressed', !!zone); Object.values(sys).forEach(s => s.el.setAttribute('aria-pressed', s === (zone ?? top))); $('#wake').hidden = !tgt || tgt.star; if (tgt) $('#wake').textContent = tgt.act ? '비활성화' : '활성화';
+  $('#near').textContent = near() ? '멀리' : '가까이'; $('#vAll').setAttribute('aria-pressed', !zone); $('#vIn').setAttribute('aria-pressed', !!zone); Object.values(sys).forEach(s => s.el.setAttribute('aria-pressed', s === (zone ?? top))); $('#wake').hidden = !tgt || tgt.star || !!tgt.fake; if (tgt) $('#wake').textContent = tgt.act ? '비활성화' : '활성화';
   marks.forEach(({ e, i }) => { i.className = tgt && e.i === tgt.i ? 'on' : ''; }); bodies.forEach(b => b.row.el.setAttribute('aria-pressed', b === tgt));
 }
 function track(b) { if (tgt !== b) { tgt = b; if (b) note(`${b.d.이름} 추적 시작`); lock = 0; } ui(); }
@@ -227,7 +235,7 @@ function write() {
   if (!wide) sheetH = $('#sheet').offsetHeight + 18;
   bodies.forEach((b, i) => {
     const o = obs[i], R = b.row, hid = o.cover > 0.5; R.el.classList.toggle('hid', hid); R.el.classList.toggle('sun', b.star); R.el.classList.toggle('sil', b.hue === '은색');
-    R.sub.textContent = `${kind(b)}, ${b.d.크기}`; R.num.textContent = b.star ? '발광' : hid ? '가려짐' : Math.round(o.light); R.bar.style.width = (b.star ? 100 : o.light) + '%';
+    R.sub.textContent = `${b.fake ? '빛 빌림' : kind(b)}, ${b.d.크기}`; R.num.textContent = b.star ? '발광' : hid ? '가려짐' : Math.round(o.light); R.bar.style.width = (b.star ? 100 : o.light) + '%';
   });
   if (tgt) {
     const o = obs[tgt.i], n = tgt.d.에이전트; $('#who b').textContent = tgt.d.이름; $('#who span').textContent = `${tgt.star ? mood(tgt) + ', ' : ''}${kind(tgt)}, ${tgt.d.크기}${n ? `, 에이전트 ${n}` : ''}`;
@@ -304,7 +312,8 @@ BEGIN OBSERVATION...
 STARS, ACTIVE: ${c(b => b.star && b.hue === '은색')}
 STARS, TONED DOWN: ${c(b => b.star && b.hue !== '은색')}
 PLANETS, ACTIVE: ${c(b => !b.star && b.act)}
-PLANETS, INACTIVE: ${c(b => !b.star && !b.act)}
+PLANETS, INACTIVE: ${c(b => !b.star && !b.act && !b.fake)}
+BORROWING LIGHT: ${c(b => b.fake)}
 AGENTS: ${list.reduce((a, q) => a + (q.에이전트 || 0), 0)}
 OCCLUSIONS FORECAST: ${ev.filter(e => e.type === '가려짐').length}
 
@@ -347,9 +356,9 @@ function step(dt) {
   turn += dt * Math.max(0, rate) / S.한바퀴초; if (turn >= TURNS) { turn = TURNS; if (playing) { playing = false; ui(); } }
   const was = cur?.g.position.clone(), wasTurn = seen; seen = turn;
   Object.values(sys).forEach(s => { const p = sysAt(s, turn); s.at.set(p[0], p[1]); s.g.position.set(p[0], 0, p[1]); }); let si = 0;
-  bodies.forEach((b, i) => { const p = posAt(b, turn); b.g.position.set(p[0], 0, p[1]); uBody.value[i].set(p[0], 0, p[1], b.r); if (b.star) uStars.value[si++].set(p[0], 0, p[1], b.pow); });
+  bodies.forEach((b, i) => { const p = posAt(b, turn); b.g.position.set(p[0], 0, p[1]); uBody.value[i].set(p[0], 0, p[1], b.r); if (b.star) uStars.value[si++].set(p[0], 0, p[1], b.pow * (b.beam ? SPILL : 1)); });
   bodies.forEach((b, i) => {   // 가장 밝은 셋의 빛을 받는다. 네 번째 밝기만큼 빼서 순서가 바뀔 때 튀지 않게 한다
-    const L = obs[i].near, cut = L[3]?.e ?? 0; for (let k = 0; k < 3; k++) { const q = L[k], l = b.u.uLit.value[k]; if (q) { const p = bodies[q.k].g.position; l.set(p.x, 0, p.z, bodies[q.k].pow * (1 - cut / q.e)); b.u.uLitC.value[k] = BEAM[bodies[q.k].hue]; } else l.w = 0; }
+    const L = obs[i].near, cut = L[3]?.e ?? 0; for (let k = 0; k < 3; k++) { const q = L[k], l = b.u.uLit.value[k]; if (q) { const p = bodies[q.k].g.position; l.set(p.x, 0, p.z, (q.e - cut) * (1 + q.D * q.D * FALL)); b.u.uLitC.value[k] = BEAM[bodies[q.k].hue]; } else l.w = 0; }
     if (b.star) return; if (b.sun !== L[0]?.k) { b.was = b.sun ?? L[0]?.k; b.sun = L[0]?.k; b.blend = b.was === b.sun ? 1 : 0; } b.blend = Math.min(1, b.blend + dt * 1.5); if (b.sun != null) b.u.uMain.value.lerpVectors(bodies[b.was].g.position, bodies[b.sun].g.position, ease(b.blend));
   });
   if (tween) { tween.k += dt / tween.dur; const k = ease(tween.k), v = tween.view(); camera.position.lerpVectors(tween.p, v.p, k); controls.target.lerpVectors(tween.t, v.t, k); camera.lookAt(controls.target); if (tween.k >= 1) { tween = null; menu = null; controls.enabled = true; } }
@@ -361,6 +370,8 @@ function step(dt) {
     b.u.uLv.value.copy(b.u.uMain.value).sub(b.g.position).normalize().transformDirection(camera.matrixWorldInverse);
     b.sats.forEach((m, j) => { const t = uT.value * (0.8 - j * 0.08) + j * 1.9, o = b.r * (1.4 + j * 0.16), k = 0.25 + (j % 3) * 0.2 - 0.2; m.position.set(Math.cos(t) * o, Math.sin(t) * o * Math.sin(k), Math.sin(t) * o * Math.cos(k)); });
   });
+  bodies.forEach((b, i) => { b.shot.value = obs[i].hit; if (b.band) b.u.uFlow.value += dt * 0.10 * b.u.uAct.value; if (b.ray) b.ray.tick(obs[i].aim, style === '우주' ? window.항성색[b.hue] : window.스타일색[style][b.hue === '은색' ? '은색' : '솔'], style === '모형' || style === '도면'); });
+  bodies.forEach((b, i) => { if (!b.fake) return; const q = obs[i].near.find(n => bodies[n.k] === b.from); b.lit = 1 - (q?.c ?? 1); b.fake.tick(dt, b.g.position, b.from.g.position, b.lit, camera); b.fake.band.visible = style === '우주' || style === '유리'; });
   made[style]?.tick(dt, uT.value, camera);
   const s = labels(dt); if (intro) introStep(s); if (!scrub) time.value = turn; if (++tick > 5) { tick = 0; write(); }
 }

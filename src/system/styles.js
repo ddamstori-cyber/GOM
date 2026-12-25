@@ -134,6 +134,21 @@ function numberSprite(n, color) {
   return new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
 }
 
+/* 페이크 항성: 스타일마다 다른 거울. 스스로 빛나지 않는다 */
+const GLASS_FAKE = `${GLASS_WORLD}uniform float uLent;uniform vec3 cLent;void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vP),L=normalize(uSun-vP);float f=pow(1.-max(dot(N,V),0.),4.),k=smoothstep(-.2,.95,dot(N,L));vec3 c=trace(vP+N*.01,reflect(-V,N),uMe)*mix(vec3(.80,.84,.90),vec3(1.),f)+cLent*uLent*k*k*(.26+f*.5)+vec3(.02,.024,.03);gl_FragColor=vec4(c,1.);}`;
+const MODEL_FAKE = `${MODEL_WORLD}uniform float uLent;uniform vec3 cLent;void main(){vec3 n=normalize(vN),V=normalize(cameraPosition-vP),r=reflect(-V,n);vec3 c=mix(cBg*.42,vec3(.97,.965,.95),smoothstep(-.10,.75,r.y));if(r.y<0.)c=mix(cBg*.42,cBg*.80,smoothstep(0.,-.6,r.y));
+ float best=1e5;for(int i=0;i<NB;i++){if(i==uMe)continue;vec3 o=uBody[i].xyz-vP;float t=dot(o,r);if(t<0.||t>best)continue;float q=length(o-r*t)/uBody[i].w,a=smoothstep(1.05,.93,q);if(a>0.){c=mix(c,uIs[i]>.5?mix(uBodyC[i],vec3(1.),.35):mix(cOff*.8,cOn,uActs[i]),a);best=t;}}
+ float k=max(dot(n,normalize(uSun-vP)),0.);c=mix(c,cLent,k*k*uLent*.45)+vec3(1.)*pow(max(dot(r,K),0.),90.)*.8;c*=mix(.72,1.,ao(vP,n,uMe));gl_FragColor=vec4(c,1.);}`;
+const PRINT_FAKE = `${HEAD}uniform float uPx,uLent;uniform vec3 cLent;void main(){vec3 N=normalize(vN),L=normalize(uSun-vP);vec2 s=gl_FragCoord.xy/uPx;float d=dot(N,L),ht=1.-smoothstep(.5,1.4,abs(mod(s.x+s.y,7.)-3.5));gl_FragColor=vec4(mix(mix(cBg,cOff,ht*.42*smoothstep(.02,-.02,d)),cLent,smoothstep(.55,.57,d)*uLent*.8),1.);}`;
+const PRINT_FAKE_RING = `varying vec2 vU;uniform vec3 cOn;void main(){vec2 p=vU*2.;float r=length(p),f=fwidth(r),x=atan(p.y,p.x)/6.28318*36.;float a=1.-smoothstep(f*1.1,f*2.1,abs(r-1.)),b=(1.-smoothstep(f*.8,f*1.8,abs(r-1.10)))*smoothstep(.0,.08,abs(fract(x)-.5)-.2);gl_FragColor=vec4(cOn,max(a,b));}`;
+
+/* 등대의 빛줄기에 닿으면 밝아진다 */
+const HIT = f => f.replace('void main()', 'uniform float uHit;void main()').replace(/gl_FragColor=vec4\(c,1\.\);\}$/, 'gl_FragColor=vec4(c*(1.+uHit*.6)+cSol*uHit*.05,1.);}');
+/* 줄무늬 행성: 재질마다 가로 줄만 남긴다 */
+const swap = (f, a, b) => { if (!f.includes(a)) throw new Error('줄무늬 자리를 못 찾음: ' + a); return f.replace(a, b); };
+const BODY = { 유리: HIT(GLASS_BODY), 모형: HIT(MODEL_BODY), 도면: HIT(PRINT_BODY) };
+const BAND = { 유리: swap(BODY.유리, 'float n=fbm(q*vec3(1.7,3.1,1.7)+w*1.7+uSeed);', 'float n=.44+.20*sin(q.y*12.+w.x*1.1);'), 모형: swap(BODY.모형, 'smoothstep(.455,.462,ln)', 'mod(L0,2.)'), 도면: swap(BODY.도면, 'float g=max(a,max(m1,m2));', 'float g=a;') };
+
 export function createStyle(name, { scene, bodies, orbits, shared, NB, NS, far }) {
   const defines = { NB, NS, FAR: far.toFixed(5) };   // FAR: 성계가 넓어진 만큼 바닥이 멀리까지 보이게
   const pal = window.스타일색[name], col = h => ({ value: new THREE.Color(h) });
@@ -144,6 +159,7 @@ export function createStyle(name, { scene, bodies, orbits, shared, NB, NS, far }
   const flat = (frag, extra = {}, opt = {}) => new THREE.ShaderMaterial({ vertexShader: FLAT, fragmentShader: frag, uniforms: { uPow: { value: 1 }, ...base, ...extra }, transparent: true, depthWrite: false, ...opt });
   const env = new THREE.Group(), skins = [], sph = new THREE.SphereGeometry(1, 96, 64), quad = new THREE.PlaneGeometry(2, 2), plane = new THREE.PlaneGeometry(900, 900).rotateX(-Math.PI / 2);
   scene.add(env); const rings = []; const ring = (o, m) => { env.add(m); rings.push([o.sys, m]); };   // 궤도는 자기 성계를 따라 움직인다
+  const lent = b => ({ uLent: b.fake.u.uP, cLent: { value: tone[b.from.hue] }, uSun: { value: b.from.g.position } });
   const satPos = (b, j, t, m) => { const a = t * (0.8 - j * 0.08) + j * 1.9, o = b.r * (1.4 + j * 0.16), k = 0.25 + (j % 3) * 0.2 - 0.2; m.position.set(Math.cos(a) * o, Math.sin(a) * o * Math.sin(k), Math.sin(a) * o * Math.cos(k)); };
   const add = (b, group, tick) => { b.g.add(group); skins.push({ b, group, tick }); };
 
@@ -151,7 +167,7 @@ export function createStyle(name, { scene, bodies, orbits, shared, NB, NS, far }
     const f = new THREE.Mesh(plane, mat(GLASS_FLOOR)); f.position.y = FLOOR; env.add(f);
     orbits.forEach(({ R, sys }) => ring({ sys }, new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 256 }, (_, i) => new THREE.Vector3(Math.cos(i / 128 * Math.PI) * R, 0, Math.sin(i / 128 * Math.PI) * R))), new THREE.LineBasicMaterial({ color: pal.궤도, transparent: true, opacity: 0.9, depthWrite: false }))));
     bodies.forEach(b => {
-      const g = new THREE.Group(), rot = { value: new THREE.Matrix3() }, m = new THREE.Mesh(sph, mat(b.star ? GLASS_SOL : GLASS_BODY, { uMe: { value: b.i }, ...own(b), uSun: b.u.uMain, uPow: { value: b.pow }, uAct: b.u.uAct, uSeed: { value: 2 + b.i * 3.3 }, uRot: rot })); m.scale.setScalar(b.r); g.add(m);
+      const g = new THREE.Group(), rot = { value: new THREE.Matrix3() }, m = new THREE.Mesh(sph, b.fake ? mat(GLASS_FAKE, { uMe: { value: b.i }, ...lent(b) }) : mat(b.star ? GLASS_SOL : (b.band ? BAND : BODY).유리, { uHit: b.shot, uMe: { value: b.i }, ...own(b), uSun: b.u.uMain, uPow: { value: b.pow }, uAct: b.u.uAct, uSeed: { value: 2 + b.i * 3.3 }, uRot: rot })); m.scale.setScalar(b.r); g.add(m);
       let halo; if (b.star) { halo = new THREE.Mesh(quad, flat(GLOW, { ...own(b), uPow: { value: b.pow } }, { blending: THREE.AdditiveBlending, depthTest: false })); halo.scale.setScalar(b.r * 5); g.add(halo); }
       const beads = b.sats.map(() => { const s = new THREE.Mesh(sph, mat(GLASS_BEAD)); s.scale.setScalar(0.085); g.add(s); return s; }), m4 = new THREE.Matrix4(); let a = b.i;
       add(b, g, (dt, t, cam) => { a += dt * (0.02 + 0.14 * b.u.uAct.value); rot.value.setFromMatrix4(m4.makeRotationY(a)); if (halo) halo.quaternion.copy(cam.quaternion); beads.forEach((s, j) => satPos(b, j, t, s)); });
@@ -163,8 +179,8 @@ export function createStyle(name, { scene, bodies, orbits, shared, NB, NS, far }
     orbits.forEach(({ R, sys }) => { const t = new THREE.Mesh(new THREE.TorusGeometry(R, 0.042, 10, 260).rotateX(Math.PI / 2), brass); t.position.y = FLOOR + 0.03; ring({ sys }, t); });
     const rod = new THREE.CylinderGeometry(1, 1, 1, 16), lay = {};
     bodies.forEach(b => {
-      const g = new THREE.Group(), n = Math.round(9 + b.r * 6.5), geo = b.star ? sph : (lay[n] ??= layered(n));
-      const m = new THREE.Mesh(geo, mat(b.star ? MODEL_SOL : MODEL_BODY, { uMe: { value: b.i }, ...own(b), uPow: { value: b.pow }, uAct: b.u.uAct, uSeed: { value: 4 + b.i * 2.7 }, uLay: { value: n }, uC: { value: b.g.position } })); m.scale.setScalar(b.r); g.add(m);
+      const g = new THREE.Group(), n = Math.round(9 + b.r * 6.5), geo = b.star || b.fake ? sph : (lay[n] ??= layered(n));
+      const m = new THREE.Mesh(geo, b.fake ? mat(MODEL_FAKE, { uMe: { value: b.i }, ...lent(b) }) : mat(b.star ? MODEL_SOL : (b.band ? BAND : BODY).모형, { uHit: b.shot, uMe: { value: b.i }, ...own(b), uPow: { value: b.pow }, uAct: b.u.uAct, uSeed: { value: 4 + b.i * 2.7 }, uLay: { value: n }, uC: { value: b.g.position } })); m.scale.setScalar(b.r); g.add(m);
       const h = -FLOOR - b.r * 0.97, r = new THREE.Mesh(rod, brass); r.scale.set(0.035, h, 0.035); r.position.y = -b.r * 0.97 - h / 2; g.add(r);
       const s = new THREE.Mesh(rod, brass); s.scale.set(0.17, 0.09, 0.17); s.position.y = FLOOR + 0.045; g.add(s);
       let halo; if (b.star) { halo = new THREE.Mesh(quad, flat(MODEL_HALO, { ...own(b), uPow: { value: b.pow } })); halo.scale.setScalar(b.r * 3.6); g.add(halo); }
@@ -175,8 +191,8 @@ export function createStyle(name, { scene, bodies, orbits, shared, NB, NS, far }
   if (name === '도면') {
     const p = new THREE.Mesh(plane, mat(PRINT_PLANE(orbits), { uAt: { value: orbits.map(o => o.sys.at) } }, { depthWrite: false })); p.renderOrder = -5; env.add(p);
     bodies.forEach(b => {
-      const g = new THREE.Group(), m = new THREE.Mesh(sph, mat(b.star ? PLAIN : PRINT_BODY, { ...own(b), uAct: b.u.uAct, uSun: b.u.uMain, uDen: { value: innerWidth < 760 ? 8 : b.r > 1.2 ? 16 : 12 }, uPx: shared.uDpr })); m.scale.setScalar(b.r); m.rotation.z = 0.32; g.add(m);
-      const ring = new THREE.Mesh(quad, flat(PRINT_RING, { ...own(b), uAct: b.u.uAct, uSol: { value: b.star ? 1 : 0 }, uPow: { value: b.pow } })); g.add(ring);
+      const g = new THREE.Group(), m = new THREE.Mesh(sph, b.fake ? mat(PRINT_FAKE, { ...lent(b), uPx: shared.uDpr }) : mat(b.star ? PLAIN : (b.band ? BAND : BODY).도면, { uHit: b.shot, ...own(b), uAct: b.u.uAct, uSun: b.u.uMain, uDen: { value: innerWidth < 760 ? 8 : b.r > 1.2 ? 16 : 12 }, uPx: shared.uDpr })); m.scale.setScalar(b.r); m.rotation.z = 0.32; g.add(m);
+      const ring = new THREE.Mesh(quad, flat(b.fake ? PRINT_FAKE_RING : PRINT_RING, { ...own(b), uAct: b.u.uAct, uSol: { value: b.star ? 1 : 0 }, uPow: { value: b.pow } })); g.add(ring);
       const nums = b.sats.map((_, j) => { const s = numberSprite(j + 1, pal.활성); s.scale.setScalar(0.85); s.center.set(30 / 96, 1 - 66 / 96); g.add(s); return s; });
       add(b, g, (dt, t, cam) => { m.rotation.y += dt * (0.01 + 0.12 * b.u.uAct.value); const D = cam.position.distanceTo(b.g.position); ring.scale.setScalar(b.r * 2 / Math.sqrt(Math.max(0.1, 1 - (b.r / D) ** 2))); ring.quaternion.copy(cam.quaternion); nums.forEach((s, j) => { s.scale.setScalar(Math.min(0.85, D * 0.034)); satPos(b, j, t, s); }); });
     });
