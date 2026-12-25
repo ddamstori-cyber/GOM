@@ -158,14 +158,14 @@ export function createStyle(name, { scene, bodies, orbits, shared, NB, NS, far }
   const mat = (frag, extra = {}, opt = {}) => new THREE.ShaderMaterial({ defines, vertexShader: VERT, fragmentShader: frag, uniforms: { uMe: { value: -1 }, uAct: { value: 0 }, uPow: { value: 1 }, ...base, ...extra }, ...opt });
   const flat = (frag, extra = {}, opt = {}) => new THREE.ShaderMaterial({ vertexShader: FLAT, fragmentShader: frag, uniforms: { uPow: { value: 1 }, ...base, ...extra }, transparent: true, depthWrite: false, ...opt });
   const env = new THREE.Group(), skins = [], sph = new THREE.SphereGeometry(1, 96, 64), quad = new THREE.PlaneGeometry(2, 2), plane = new THREE.PlaneGeometry(900, 900).rotateX(-Math.PI / 2);
-  scene.add(env); const rings = []; const ring = (o, m) => { env.add(m); rings.push([o.sys, m]); };   // 궤도는 자기 성계를 따라 움직인다
+  scene.add(env); const rings = []; const ring = (o, m) => { m.userData.R = o.R; env.add(m); rings.push([o.sys, m]); };   // 궤도는 자기 성계를 따라 움직인다
   const lent = b => ({ uLent: b.fake.u.uP, cLent: { value: tone[b.from.hue] }, uSun: { value: b.from.g.position } });
   const satPos = (b, j, t, m) => { const a = t * (0.8 - j * 0.08) + j * 1.9, o = b.r * (1.4 + j * 0.16), k = 0.25 + (j % 3) * 0.2 - 0.2; m.position.set(Math.cos(a) * o, Math.sin(a) * o * Math.sin(k), Math.sin(a) * o * Math.cos(k)); };
   const add = (b, group, tick) => { b.g.add(group); skins.push({ b, group, tick }); };
 
   if (name === '유리') {
     const f = new THREE.Mesh(plane, mat(GLASS_FLOOR)); f.position.y = FLOOR; env.add(f);
-    orbits.forEach(({ R, sys }) => ring({ sys }, new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 256 }, (_, i) => new THREE.Vector3(Math.cos(i / 128 * Math.PI) * R, 0, Math.sin(i / 128 * Math.PI) * R))), new THREE.LineBasicMaterial({ color: pal.궤도, transparent: true, opacity: 0.9, depthWrite: false }))));
+    orbits.forEach(({ R, sys }) => ring({ sys, R }, new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 256 }, (_, i) => new THREE.Vector3(Math.cos(i / 128 * Math.PI) * R, 0, Math.sin(i / 128 * Math.PI) * R))), new THREE.LineBasicMaterial({ color: pal.궤도, transparent: true, opacity: 0.9, depthWrite: false }))));
     bodies.forEach(b => {
       const g = new THREE.Group(), rot = { value: new THREE.Matrix3() }, m = new THREE.Mesh(sph, b.fake ? mat(GLASS_FAKE, { uMe: { value: b.i }, ...lent(b) }) : mat(b.star ? GLASS_SOL : (b.band ? BAND : BODY).유리, { uHit: b.shot, uMe: { value: b.i }, ...own(b), uSun: b.u.uMain, uPow: { value: b.pow }, uAct: b.u.uAct, uSeed: { value: 2 + b.i * 3.3 }, uRot: rot })); m.scale.setScalar(b.r); g.add(m);
       let halo; if (b.star) { halo = new THREE.Mesh(quad, flat(GLOW, { ...own(b), uPow: { value: b.pow } }, { blending: THREE.AdditiveBlending, depthTest: false })); halo.scale.setScalar(b.r * 5); g.add(halo); }
@@ -176,7 +176,7 @@ export function createStyle(name, { scene, bodies, orbits, shared, NB, NS, far }
   if (name === '모형') {
     const f = new THREE.Mesh(plane, mat(MODEL_FLOOR)); f.position.y = FLOOR; env.add(f);
     const brass = mat(BRASS);
-    orbits.forEach(({ R, sys }) => { const t = new THREE.Mesh(new THREE.TorusGeometry(R, 0.042, 10, 260).rotateX(Math.PI / 2), brass); t.position.y = FLOOR + 0.03; ring({ sys }, t); });
+    orbits.forEach(({ R, sys }) => { const t = new THREE.Mesh(new THREE.TorusGeometry(R, 0.042, 10, 260).rotateX(Math.PI / 2), brass); t.position.y = FLOOR + 0.03; ring({ sys, R }, t); });
     const rod = new THREE.CylinderGeometry(1, 1, 1, 16), lay = {};
     bodies.forEach(b => {
       const g = new THREE.Group(), n = Math.round(9 + b.r * 6.5), geo = b.star || b.fake ? sph : (lay[n] ??= layered(n));
@@ -197,5 +197,5 @@ export function createStyle(name, { scene, bodies, orbits, shared, NB, NS, far }
       add(b, g, (dt, t, cam) => { m.rotation.y += dt * (0.01 + 0.12 * b.u.uAct.value); const D = cam.position.distanceTo(b.g.position); ring.scale.setScalar(b.r * 2 / Math.sqrt(Math.max(0.1, 1 - (b.r / D) ** 2))); ring.quaternion.copy(cam.quaternion); nums.forEach((s, j) => { s.scale.setScalar(Math.min(0.85, D * 0.034)); satPos(b, j, t, s); }); });
     });
   }
-  return { env, skins, show(v) { env.visible = v; skins.forEach(s => { s.group.visible = v; }); }, tick(dt, t, cam) { rings.forEach(([s, m]) => { m.position.x = s.at.x; m.position.z = s.at.y; }); skins.forEach(s => s.tick(dt, t, cam)); } };
+  return { env, skins, show(v) { env.visible = v; skins.forEach(s => { s.group.visible = v; }); }, tick(dt, t, cam) { rings.forEach(([s, m]) => { m.position.x = s.at.x; m.position.z = s.at.y; const k = orbits.find(o => o.sys === s && o.R === m.userData.R)?.k ?? 1; if (m.isLine) m.material.opacity = 0.9 * k; }); skins.forEach(s => s.tick(dt, t, cam)); } };
 }

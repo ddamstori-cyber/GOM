@@ -7,6 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { STAR, HALO, AIR } from './shaders.js';
 import { SURFACE, SURFACE_VERT, createMaps } from './surface.js';
 import { createStyle } from './styles.js';
+import { LOD, step01, density, createGrid, showLabels } from './hud.js';
 import { createFake } from './fake.js';
 import { createBeam, BANDS, BANDS_VERT } from './cast.js';
 import { read, events, sysAt, posAt, FALL, SPILL } from './observe.js';
@@ -57,16 +58,17 @@ const bodies = list.map((d, i) => {
   const hit = new THREE.Mesh(hitG, new THREE.MeshBasicMaterial({ visible: false })); hit.scale.setScalar(Math.max(r * 1.2, 0.8)); g.add(hit);
   const sm = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: SAT, uniforms: u }), sats = Array.from({ length: Math.min(5, d.에이전트 || 0) }, () => { const m = new THREE.Mesh(satG, sm); m.scale.setScalar(0.055); sk.add(m); return m; });
   scene.add(g);
-  const el = document.createElement('button'); el.className = 'label'; el.textContent = d.이름; $('#labels').append(el);
-  const own = sys[d.성계], R = own.v.간격[d.궤도], mates = per[d.성계 + d.궤도], b = { shot: { value: 0 }, band, beam: tower ? d.비춤 : null, fake, from, hue: hue(d), sys: own, pow: POW[d.종류] ?? 0, d, i, u, g, sk, mesh, halo, hit, sats, el, r, size: 0.44 * (DIA[d.크기] ?? 1.5), R, star: !!s, act, base: act, a0: d.각도 != null ? d.각도 * Math.PI / 180 : mates.indexOf(d) / mates.length * Math.PI * 2 + [0, 2.2, -0.95, 0.75][d.궤도 % 4], n: spin(R) };
+  const el = document.createElement('button'); el.className = 'label'; el.append(document.createElement('b'), document.createElement('i')); el.firstChild.textContent = d.이름; $('#labels').append(el);
+  const own = sys[d.성계], R = own.v.간격[d.궤도], mates = per[d.성계 + d.궤도], b = { st: {}, shot: { value: 0 }, band, beam: tower ? d.비춤 : null, fake, from, hue: hue(d), sys: own, pow: POW[d.종류] ?? 0, d, i, u, g, sk, mesh, halo, hit, sats, el, r, size: 0.44 * (DIA[d.크기] ?? 1.5), R, star: !!s, act, base: act, a0: d.각도 != null ? d.각도 * Math.PI / 180 : mates.indexOf(d) / mates.length * Math.PI * 2 + [0, 2.2, -0.95, 0.75][d.궤도 % 4], n: spin(R) };
   hit.userData.b = b; el.onclick = () => toggle(b); return b;
 });
 bodies.forEach(b => { if (b.fake) { b.from = bodies[b.from]; b.lean = { by: b.from, d: 0.8 }; } });
 bodies.forEach(b => { if (b.beam) b.beam = b.beam.map(n => bodies.find(q => q.d.이름 === n)); });
 /* 궤도선. 줄무늬 행성의 궤도는 더 또렷하고 눈금이 있다 */
 const orbits = []; Object.values(sys).forEach(s => { [...new Set([...bodies.filter(b => b.sys === s).map(b => b.R), ...Object.values(sys).filter(c => c.up === s).map(c => c.R)])].filter(Boolean).forEach(R => orbits.push({ R, sys: s })); space.add(s.g); });
-orbits.forEach(({ R, sys: s }) => {
-  s.g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 360 }, (_, i) => V(Math.cos(i / 180 * Math.PI) * R, 0, Math.sin(i / 180 * Math.PI) * R))), new THREE.LineBasicMaterial({ color: '#8f97b0', transparent: true, opacity: bodies.some(b => b.band && b.sys === s && b.R === R) ? 0.72 : 0.26, depthWrite: false })));
+orbits.forEach(o => { const { R, sys: s } = o;
+  o.tk = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 144 }, (_, i) => { const a = (i >> 1) / 36 * Math.PI, q = R + (i % 2 ? (i >> 1) % 6 ? 0.10 : 0.22 : 0); return V(Math.cos(a) * q, 0, Math.sin(a) * q); })), new THREE.LineBasicMaterial({ color: '#8f97b0', transparent: true, opacity: 0, depthWrite: false })); s.g.add(o.tk);
+  s.g.add(o.ln = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 360 }, (_, i) => V(Math.cos(i / 180 * Math.PI) * R, 0, Math.sin(i / 180 * Math.PI) * R))), new THREE.LineBasicMaterial({ color: '#8f97b0', transparent: true, opacity: bodies.some(b => b.band && b.sys === s && b.R === R) ? 0.72 : 0.26, depthWrite: false })));
   if (bodies.some(b => b.band && b.sys === s && b.R === R)) s.g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 144 }, (_, i) => { const a = (i >> 1) / 36 * Math.PI, q = R + (i % 2 ? 0.28 : -0.28); return V(Math.cos(a) * q, 0, Math.sin(a) * q); })), new THREE.LineBasicMaterial({ color: '#8f97b0', transparent: true, opacity: 0.6, depthWrite: false })));
 });
 /* 성계의 반지름: 속한 천체와 작은 성계까지 모두 들어가는 크기 */
@@ -76,8 +78,7 @@ const top = Object.values(sys).find(s => !s.up), OUT = reach(top); Object.values
 bodies.forEach(b => { if (b.beam) { b.ray = createBeam({ r: b.r, uT, len: Math.max(...b.beam.map(q => q.R)) + b.R + 3 }); b.g.add(b.ray.g); } });
 /* 좌표 격자 */
 {
-  const p = [], G = Math.ceil((OUT + 6) / 3) * 3; for (let i = -G; i <= G; i += 3) p.push(-G, 0, i, G, 0, i, i, 0, -G, i, 0, G);
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); scene.gridLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#4a5570', transparent: true, opacity: 0.2, depthWrite: false })); space.add(scene.gridLines);
+  scene.gridLines = createGrid(Math.ceil((OUT + 12) / 3) * 3); space.add(scene.gridLines.mesh);
 }
 /* 항성의 빛을 받아야 보이는 옅은 먼지. 성계마다 따로 돈다 */
 const uPx = { value: 1 };
@@ -88,14 +89,14 @@ const uPx = { value: 1 };
     for (let i = 0; i < n; i++) a.set([Math.sqrt(rnd()) * Rm, rnd() * 6.2832, rnd() + rnd() - 1], i * 3);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3));
     const hole = own.up ? [] : inner;   /* 바깥 성계의 먼지는 안쪽 성계 자리를 비운다 */
-    const p = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, defines: { NS }, uniforms: { uT, uStars, uStarT, uPx, uAt: { value: own.at }, uHole: { value: hole.map(q => q.at) } },
-      vertexShader: `uniform float uT,uPx;uniform vec4 uStars[NS];uniform vec3 uStarT[NS];uniform vec2 uAt;${hole.length ? `uniform vec2 uHole[${hole.length}];` : ''}varying vec3 vC;void main(){float r=position.x,t=position.y+uT*.35*pow(max(r,1.),-1.5);vec3 p=vec3(uAt.x+cos(t)*r,position.z*(.03+.012*min(r,14.)),uAt.y+sin(t)*r);
+    const p = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, defines: { NS }, uniforms: { uT, uStars, uStarT, uPx, uDen: own.den = { value: 1 }, uAt: { value: own.at }, uHole: { value: hole.map(q => q.at) } },
+      vertexShader: `uniform float uT,uPx,uDen;uniform vec4 uStars[NS];uniform vec3 uStarT[NS];uniform vec2 uAt;${hole.length ? `uniform vec2 uHole[${hole.length}];` : ''}varying vec3 vC;void main(){float r=position.x,t=position.y+uT*.35*pow(max(r,1.),-1.5);vec3 p=vec3(uAt.x+cos(t)*r,position.z*(.03+.012*min(r,14.)),uAt.y+sin(t)*r);
        float band=.3+.7*smoothstep(.2,.9,.5+.5*sin(r*4.3+sin(r*1.7)*2.));vec4 mv=viewMatrix*vec4(p,1.);vec3 lit=vec3(0.);for(int i=0;i<NS;i++){vec3 d=uStars[i].xyz-p;lit+=uStarT[i]*uStars[i].w/(1.+dot(d,d)*.30);}
        vC=(min(lit,vec3(1.2))*.62+vec3(.030,.034,.048))*band*smoothstep(1.6,2.6,r)*smoothstep(${Rm.toFixed(1)},${(Rm - 3).toFixed(1)},r)*smoothstep(1.5,7.,-mv.z);
        ${hole.map((q, i) => `vC*=smoothstep(${(q.r - 1).toFixed(1)},${(q.r + 1.5).toFixed(1)},distance(p.xz,uHole[${i}]));`).join('')}
-       gl_PointSize=clamp(uPx*9.5/-mv.z,1.,uPx*.5);gl_Position=projectionMatrix*mv;}`,
+       float id=float(gl_VertexID)/${n}.;vC*=(1.-smoothstep(uDen*.82,uDen,id*.999-step(.999,uDen)))*mix(1.45,1.,uDen);gl_PointSize=clamp(uPx*9.5/-mv.z,1.,uPx*.5);gl_Position=projectionMatrix*mv;}`,
       fragmentShader: `varying vec3 vC;void main(){gl_FragColor=vec4(vC*smoothstep(1.,.1,length(gl_PointCoord-.5)*2.)*.7,1.);}` }));
-    p.frustumCulled = false; space.add(p);
+    p.frustumCulled = false; own.dust = p; own.dustN = n; space.add(p);
   });
   const q = [], c = []; for (let i = 0; i < 1100; i++) { const u = rnd() * 2 - 1, t = rnd() * 6.283, k = Math.sqrt(1 - u * u), l = 0.06 + Math.pow(rnd(), 6) * 0.55; q.push(k * Math.cos(t) * 900, u * 900, k * Math.sin(t) * 900); c.push(l, l, l * 1.14); }
   const h = new THREE.BufferGeometry(); h.setAttribute('position', new THREE.Float32BufferAttribute(q, 3)); h.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
@@ -256,32 +257,55 @@ function write() {
 /* 추적 표시: 활성은 네모 모서리, 비활성은 마름모 모서리, 항성은 원 */
 const XML = 'http://www.w3.org/2000/svg', svg = $('#marksvg'), el = (n, c) => { const e = document.createElementNS(XML, n); if (c) e.setAttribute('class', c); svg.append(e); return e; };
 const sight = el('path', 'sight'), lockEl = el('path', 'lock'), lead = el('path', 'lead'); bodies.forEach(b => { b.mk = el('path', 'mk'); });
+/* 작게 보이는 안쪽 성계를 대신하는 이름표 */
+const packs = Object.values(sys).filter(s => s.up).map(s => { const e = make('button', 'label pack'); e.append(make('b', '', `${s.k} 성계`), make('i', '', bodies.filter(b => b.sys === s).length)); e.onclick = () => enter(s); $('#labels').append(e); return { s, el: e, st: {}, on: false }; });
 let spots = [], lock = 1, menu = null, held = false; const MW = 132, menuEl = $('#menu');
 const corners = (P, k) => P.map(([x, y], i) => { const a = P[(i + 3) % 4], b = P[(i + 1) % 4], n = q => q.toFixed(1); return `M${n(x + (a[0] - x) * k)} ${n(y + (a[1] - y) * k)}L${n(x)} ${n(y)}L${n(x + (b[0] - x) * k)} ${n(y + (b[1] - y) * k)}`; }).join('');
 menuEl.onpointerenter = e => { held = e.pointerType === 'mouse'; }; menuEl.onpointerleave = () => { held = false; };
 /* 고른 천체 옆에 메뉴를 붙인다. 다른 천체를 덜 가리는 쪽을 고르고, 마우스가 올라가 있으면 멈춘다 */
 function hang(s, q, w) {
-  const F = free(), mh = menuEl.offsetHeight, y = clamp(q.y - mh / 2, 12, H - F.b - mh - 8), X = { [-1]: q.x - w - 30 - MW, 1: q.x + w + 30 }, ok = v => X[v] >= F.l && X[v] + MW <= W - F.r;
-  if (menu?.b !== tgt || !ok(menu.v)) { const c = v => (ok(v) ? 0 : 100) + s.filter(o => o !== q && o.x + o.r > X[v] && o.x - o.r < X[v] + MW && o.y + o.r > y && o.y - o.r < y + mh).length; menu = { b: tgt, v: c(-1) <= c(1) ? -1 : 1 }; held = false; }
+  const F = free(), mh = menuEl.offsetHeight, Y = d => clamp(q.y - mh / 2 + d * mh * 0.62, 12, H - F.b - mh - 8), X = { [-1]: q.x - w - 30 - MW, 1: q.x + w + 30 }, ok = v => X[v] >= F.l && X[v] + MW <= W - F.r;
+  if (menu?.b !== tgt || !ok(menu.v)) { const c = (v, d) => (ok(v) ? 0 : 100) + Math.abs(d) * 0.4 + s.filter(o => o !== q && o.z > 0 && o.x + o.r + 6 > X[v] && o.x - o.r - 6 < X[v] + MW && o.y + o.r + 6 > Y(d) && o.y - o.r - 6 < Y(d) + mh).length; let m = 1e9; [-1, 1].forEach(v => [0].forEach(d => { const k = c(v, d); if (k < m) { m = k; menu = { b: tgt, v, d }; } })); held = false; }
+  const y = Y(menu.d);
   if (!held) { menu.x = clamp(X[menu.v], F.l, W - F.r - MW); menu.y = y; menuEl.style.transform = `translate(${menu.x.toFixed(1)}px,${menu.y.toFixed(1)}px)`; }
   const v = menu.v, e = menu.x + (v < 0 ? MW : 0), x0 = q.x + v * w, y0 = clamp(q.y, menu.y + 8, menu.y + mh - 8); return (e - x0) * v > 0 ? `M${x0.toFixed(1)} ${q.y.toFixed(1)}L${e.toFixed(1)} ${y0.toFixed(1)}` : '';
 }
 const side = (x, w) => x + w + 100 <= W - free().r ? 1 : x - w - 100 >= free().l ? -1 : 0;   // 이름표를 둘 쪽. 자리가 없으면 0
+/* 확대 정도에 따라 격자, 궤도, 입자의 양을 바꾼다 */
+function detail(dt) {
+  const f = H / 2 / half(), at = s => Math.max(1, Math.hypot(camera.position.x - s.at.x, camera.position.y, camera.position.z - s.at.y));
+  Object.values(sys).forEach(s => { s.px = s.r * f / at(s); const d = density(s.px); s.den.value += (d - s.den.value) * (1 - Math.exp(-dt * 5)); s.dust.geometry.setDrawRange(0, Math.ceil(s.dustN * Math.min(1, s.den.value))); });
+  orbits.forEach(o => { const px = o.R * f / at(o.sys); o.k = step01(px, LOD.궤도); const near = step01(px, [900, 3200]); o.ln.material.opacity = (o.base ??= o.ln.material.opacity) * o.k * (1 - 0.35 * near); o.tk.material.opacity = 0.34 * step01(px, LOD.눈금) * (1 - 0.3 * near); o.tk.visible = o.tk.material.opacity > 0.01; });
+  scene.gridLines.set(camera.position.distanceTo(controls.target), 0.24 * (1 - bareK));
+}
 function labels(dt) {
   const f = H / 2 / half(), s = bodies.map(b => { tmp.copy(b.g.position).applyMatrix4(camera.matrixWorldInverse); const z = -tmp.z; tmp.copy(b.g.position).project(camera); return { x: (tmp.x + 1) / 2 * W, y: (1 - tmp.y) / 2 * H, z, r: b.r * f / z }; });
   bodies.forEach((b, i) => { b.mesh.geometry = s[i].z > 0 && s[i].r < 60 ? sphS : sph; });   // 작게 보일 때는 가벼운 모델
   lock = Math.min(1, lock + dt * 2.6);
+  const n = x => x.toFixed(1), rankOf = b => b === tgt ? 1e4 : (b.star ? 1e3 : 0) + b.r, by = bodies.map((_, i) => i).sort((a, b) => rankOf(bodies[b]) - rankOf(bodies[a]));
+  /* 안쪽 성계가 작게 보이면 접는다. 경계에서 깜빡이지 않게 펴지는 값을 조금 크게 둔다 */
+  packs.forEach(p => { p.px = p.s.px ?? 1e4; p.few = !intro && zone !== p.s && p.px < LOD.줄이기 * (p.few ? 1.1 : 1); p.on = !intro && zone !== p.s && p.px < LOD.접기 * (p.on ? 1.12 : 1); });
+  const quiet = b => b !== tgt && !b.star && b.R && DIA[b.d.크기] < 2 && packs.some(p => p.few && p.s === b.sys);
+  const packed = b => b !== tgt && packs.some(p => p.on && p.s === b.sys);
+  bodies.forEach((b, i) => { const q = s[i]; q.a = intro ? ease((introT - b.lockAt) / 0.32) : 1; q.hid = s.some((o, j) => j !== i && o.z > 0 && o.z < q.z && Math.hypot(o.x - q.x, o.y - q.y) < o.r); q.on = q.z > 0 && q.a > 0; });
   bodies.forEach((b, i) => {
-    const q = s[i], t = b === tgt, hid = s.some((o, j) => j !== i && o.z < q.z && Math.hypot(o.x - q.x, o.y - q.y) < o.r), a = intro ? ease((introT - b.lockAt) / 0.32) : 1, on = q.z > 0 && a > 0, w = (q.r + 6) * (1 + (1 - a) * 3.2), n = q => q.toFixed(1);
-    b.mk.style.display = on && !t ? '' : 'none'; b.mk.style.opacity = a * (hid ? 0.35 : 1); b.mk.setAttribute('class', 'mk' + (b.star ? b.hue === '은색' ? ' sun sil' : ' sun' : obs[i].cover > 0.5 ? ' hid' : ''));
-    if (on) b.mk.setAttribute('d', b.star ? `M${n(q.x - w)} ${n(q.y)}a${n(w)} ${n(w)} 0 1 0 ${n(2 * w)} 0a${n(w)} ${n(w)} 0 1 0 ${n(-2 * w)} 0M${n(q.x)} ${n(q.y - w - 5)}v5M${n(q.x)} ${n(q.y + w)}v5M${n(q.x - w - 5)} ${n(q.y)}h5M${n(q.x + w)} ${n(q.y)}h5`
-      : b.act ? corners([[q.x - w, q.y - w], [q.x + w, q.y - w], [q.x + w, q.y + w], [q.x - w, q.y + w]], 0.11) : corners([[q.x, q.y - w * 1.36], [q.x + w * 1.36, q.y], [q.x, q.y + w * 1.36], [q.x - w * 1.36, q.y]], 0.15));
-    const show = names && on && a > 0.9 && (t ? !wide : !hid); b.el.classList.toggle('hid', obs[i].cover > 0.5); b.el.style.opacity = show ? 1 : 0; b.el.style.visibility = show ? 'visible' : 'hidden'; b.el.classList.toggle('t', t); b.el.textContent = b.d.이름; q.show = show;
-    const k = b.star || b.act ? w : w * 0.9, dir = side(q.x, w), lw = b.d.이름.length * 12 + 8; q.box = !t ? [q.x + k + 3, q.y - k - 5] : dir === 0 ? [q.x - w - 3, q.y - w - 20] : [q.x + dir * (w + 24) - (dir < 0 ? lw : 0), q.y - w - 23]; q.box.push(q.box[0] + lw, q.box[1] + 17); b.el.style.transform = t ? dir === 0 ? `translate(${n(q.x - w - 3)}px,${n(q.y - w - 20)}px)` : `translate(${n(q.x + dir * (w + 24))}px,${n(q.y - w - 23)}px)${dir < 0 ? ' translateX(-100%)' : ''}` : `translate(${n(q.x + k + 3)}px,${n(q.y - k - 5)}px)`;
+    const q = s[i], t = b === tgt, a = q.a, st = b.st, w = q.w = (q.r + 6) * (1 + (1 - a) * 3.2), cov = obs[i].cover > 0.5; st.ma = (st.ma ?? 1) + ((b.star || (!packed(b) && q.r >= LOD.마커) ? 1 : 0) - (st.ma ?? 1)) * (1 - Math.exp(-dt * 8)); const ma = t ? 0 : a * st.ma * (q.hid ? 0.35 : 1);
+    b.mk.style.display = q.on && ma > 0.02 ? '' : 'none'; b.mk.style.opacity = ma; b.mk.setAttribute('class', 'mk' + (b.star ? b.hue === '은색' ? ' sun sil' : ' sun' : cov ? ' hid' : ''));
+    if (q.on && ma > 0.02) { const k = 5; b.mk.setAttribute('d', b.star ? `M${n(q.x - w)} ${n(q.y)}a${n(w)} ${n(w)} 0 1 0 ${n(2 * w)} 0a${n(w)} ${n(w)} 0 1 0 ${n(-2 * w)} 0` + (k ? `M${n(q.x)} ${n(q.y - w - k)}v${n(k)}M${n(q.x)} ${n(q.y + w)}v${n(k)}M${n(q.x - w - k)} ${n(q.y)}h${n(k)}M${n(q.x + w)} ${n(q.y)}h${n(k)}` : '')
+      : b.act ? corners([[q.x - w, q.y - w], [q.x + w, q.y - w], [q.x + w, q.y + w], [q.x - w, q.y + w]], 0.11) : corners([[q.x, q.y - w * 1.36], [q.x + w * 1.36, q.y], [q.x, q.y + w * 1.36], [q.x - w * 1.36, q.y]], 0.15)); }
+    /* 가까이 있어 크게 보이는 천체는 이름 아래에 상태와 받는 빛까지 적는다 */
+    st.full = !t && q.r > LOD.자세히 * (st.full ? 0.86 : 1); const sub = st.full ? `${b.fake ? '빛 빌림' : kind(b)}, ${b.d.크기}` : '';
+    if (st.sub !== sub) { st.sub = sub; b.el.lastChild.textContent = sub; st.lw = b.el.offsetWidth; st.lh = b.el.offsetHeight; } b.el.classList.toggle('hid', cov); b.el.classList.toggle('t', t);
   });
-  {   // 겹치는 이름표를 숨긴다. 고른 천체, 솔, 큰 천체 순으로 남긴다
-    const kept = []; bodies.map((b, i) => [b === tgt ? 1e4 : b.star ? 1e3 : b.r, i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { const q = s[i], B = q.box; if (!q.show) return; if (kept.some(K => B[0] < K[2] && B[2] > K[0] && B[1] < K[3] && B[3] > K[1])) { bodies[i].el.style.opacity = 0; bodies[i].el.style.visibility = 'hidden'; } else kept.push(B); });
-  }
+  const items = by.map(i => {
+    const b = bodies[i], q = s[i], st = b.st, w = q.w, lw = st.lw, lh = st.lh;
+    if (b !== tgt) { const k = b.star || b.act ? w : w * 0.9, x = q.x + k + 3, y = q.y - k - 5; return { b, st, box: [x, y, x + lw, y + lh], show: names && q.on && q.a > 0.9 && !q.hid && !packed(b) && !quiet(b) }; }
+    const dir = side(q.x, w), x = dir === 0 ? q.x - w - 3 : q.x + dir * (w + 24) - (dir < 0 ? lw : 0), y = q.y - w - (dir === 0 ? 20 : 23), vis = names && q.on && !wide; b.el.style.opacity = vis ? 1 : 0; b.el.style.visibility = vis ? 'visible' : 'hidden'; b.el.style.transform = `translate(${n(x)}px,${n(y)}px)`; st.la = 0; st.ok = false;
+    return { b, st, box: [x, y, x + lw, y + lh], show: vis, fixed: true };
+  });
+  packs.forEach(p => { tmp.set(p.s.at.x, 0, p.s.at.y).project(camera); p.st.lw ??= p.el.offsetWidth; p.st.lh ??= p.el.offsetHeight; const x = (tmp.x + 1) / 2 * W - p.st.lw / 2, y = (1 - tmp.y) / 2 * H + p.px * 0.72; items.splice(items.filter(q => q.b.star || q.b === tgt).length, 0, { b: p, st: p.st, box: [x, y, x + p.st.lw, y + p.st.lh], show: names && p.on && tmp.z < 1 }); });
+  showLabels(items, dt);
+  items.forEach(({ b, st, box, fixed }) => { if (fixed) return; const o = st.la, v = o > 0.03; b.el.style.opacity = o; b.el.style.visibility = v ? 'visible' : 'hidden'; if (v) b.el.style.transform = `translate(${n(box[0])}px,${n(box[1])}px)`; });
   spots = s; const show = !!tgt && s[tgt.i].z > 0; [sight, lockEl, lead].forEach(e => { e.style.display = show ? '' : 'none'; });
   if (show) {
     const q = s[tgt.i], e = ease(lock), w = q.r + 6, p = (x, y) => `${(q.x + x * w).toFixed(1)} ${(q.y + y * w).toFixed(1)}`;
@@ -363,7 +387,7 @@ function step(dt) {
   });
   if (tween) { tween.k += dt / tween.dur; const k = ease(tween.k), v = tween.view(); camera.position.lerpVectors(tween.p, v.p, k); controls.target.lerpVectors(tween.t, v.t, k); camera.lookAt(controls.target); if (tween.k >= 1) { tween = null; menu = null; controls.enabled = true; } }
   else { if (cur) { camera.position.sub(was).applyAxisAngle(UP, (turn - wasTurn) * (near() ? cur.n : 0) * Math.PI * 2).add(cur.g.position); controls.target.copy(cur.g.position); } controls.update(); }
-  bareK += ((bare ? 1 : 0) - bareK) * (1 - Math.exp(-dt * 4)); scene.sky.position.copy(camera.position); scene.gridLines.material.opacity = 0.2 * (1 - bareK); if (bare && !calm && !tween && (idle += dt) > 3) { camera.position.sub(controls.target).applyAxisAngle(UP, dt * 0.035 * Math.min(1, idle - 3)).add(controls.target); }
+  bareK += ((bare ? 1 : 0) - bareK) * (1 - Math.exp(-dt * 4)); scene.sky.position.copy(camera.position); detail(dt); if (bare && !calm && !tween && (idle += dt) > 3) { camera.position.sub(controls.target).applyAxisAngle(UP, dt * 0.035 * Math.min(1, idle - 3)).add(controls.target); }
   const F = free(); lift += ((wide || land || bare || !sheetH ? 0 : sheetH - SHEET) - lift) * (1 - Math.exp(-dt * 5)); camera.setViewOffset(W, H, (F.r - F.l) / 2, (F.b + lift - F.t) / 2, W, H); camera.updateMatrixWorld(); qv.copy(camera.quaternion);
   bodies.forEach((b, i) => {
     b.u.uAct.value += (b.act - b.u.uAct.value) * (1 - Math.exp(-dt * 1.6)); uActs.value[i] = b.u.uAct.value; b.u.uSh.value = b.star ? 1 : 1 - obs[i].shade; b.halo.quaternion.copy(qv); b.mesh.rotation.y += dt * (b.star ? 0.1 : 0.012 + 0.16 * b.u.uAct.value);

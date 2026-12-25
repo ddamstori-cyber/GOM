@@ -21,7 +21,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 :focus-visible{outline:1px solid var(--acc);outline-offset:-1px}
 #veil,#marksvg,#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}#veil{opacity:0;transition:opacity .25s}#veil.on{opacity:1}#marksvg{width:100%;height:100%}
 #marksvg path{fill:none;stroke:var(--dim);stroke-width:1}#marksvg .sun{stroke:var(--sun)}#marksvg .sil{stroke:var(--sil)}#marksvg .hid{stroke:var(--hid);stroke-dasharray:2 2}#marksvg .lock,#marksvg .lead{stroke:var(--acc)}#marksvg .sight{stroke:var(--acc);stroke-dasharray:2 5;opacity:.55}#marksvg .sight.hid{stroke:var(--hid)}
-.label{position:absolute;left:0;top:0;padding:1px 3px;pointer-events:auto;text-shadow:0 0 4px var(--bg),0 0 2px var(--bg)}.label.t{color:var(--ink);font-weight:600}.label.hid{color:var(--hid)}
+.label{position:absolute;left:0;top:0;padding:1px 3px;text-align:left;white-space:nowrap;line-height:1.4;pointer-events:auto;text-shadow:0 0 4px var(--bg),0 0 2px var(--bg)}.label.t{color:var(--ink);font-weight:600}.label.hid{color:var(--hid)}.label b{font-weight:inherit;display:block}.label i{font-style:normal;font-size:10px;color:var(--dim);display:block}.label i:empty{display:none}.label.pack{display:flex;gap:5px;align-items:baseline}.label.hid i{color:inherit}
 .box,#exit{background:linear-gradient(var(--sheen),transparent 70%),var(--card);border:1px solid var(--line);border-radius:2px;-webkit-backdrop-filter:var(--glass);backdrop-filter:var(--glass)}.box{position:fixed}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.box,#exit{background:var(--bg)}}
 .box button{min-height:28px;padding:0 9px}@media(hover:hover){.box button:hover{background:var(--on)}}
@@ -71,7 +71,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 #sheet #list{display:grid;grid-template-columns:1fr 1fr;padding:0;overflow:visible}#sheet #list .sys{grid-column:1/-1;min-height:44px;padding:0 14px;margin:0}#sheet #list .row{min-height:44px;padding:0 14px;grid-template-columns:28px 1fr auto}#sheet #list .bar{display:none}
 #tail{display:flex;align-items:center;border-top:1px solid var(--line);padding:4px 4px 4px 14px}#tail #log{flex:1;min-width:0;margin:0;overflow:hidden}
 #slim{display:flex;align-items:center;gap:6px;padding:0 4px;min-height:48px}.tracking #sheet.open #slim,#sheet.open #slim{border-top:1px solid var(--line)}#slim #track{flex:1}#slim #time{height:44px}:is(#slim,#tail) button{min-width:44px;min-height:44px;padding:0}#up::after{content:'';display:block;width:10px;height:7px;margin:auto;background:currentColor;clip-path:polygon(50% 0,100% 100%,0 100%)}.open #up::after{transform:rotate(180deg)}
-.phone .label{transition:opacity .2s}.phone .label::after{content:'';position:absolute;inset:-9px}
+.phone .label::after{content:'';position:absolute;inset:-9px}
 .phone #skip{right:var(--e);bottom:150px;min-height:44px}.phone #head{left:16px;top:76px;width:calc(100vw - 32px)}.phone #boot{font-size:10px;white-space:pre-wrap;right:12px;left:max(16px,env(safe-area-inset-left))}
 /* 폰을 눕히면 창을 왼쪽에 좁게 세운다 */
 .land #sheet{right:auto;width:270px}.land #deep{max-height:calc(100vh - 176px);max-height:calc(100dvh - 176px)}.land #sheet #list .row{padding:0 10px;gap:0 4px}.land #tail{flex-wrap:wrap}.land #tail #log{flex:1 0 100%}.land #head{top:16px;width:300px;left:var(--w)}.land #skip{bottom:var(--s)}

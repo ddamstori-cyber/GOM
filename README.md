@@ -51,6 +51,7 @@
 | 우주 스타일의 행성 표면 | `src/system/surface.js` |
 | 등대와 줄무늬 캐릭터 | `src/system/cast.js` |
 | 페이크 항성 | `src/system/fake.js` |
+| 겹치는 이름표, 확대 정도에 따라 보여줄 양 | `src/system/hud.js`의 `LOD` |
 | 유리, 모형, 도면 스타일 | `src/system/styles.js` |
 | 스타일별 색 | `src/system/data.js`의 `스타일색` |
 | 받는 빛, 가려짐, 관측 기록 계산 | `src/system/observe.js` |
