@@ -4,6 +4,7 @@ import { NOISE } from './shaders.js';
 
 const VERT = `varying vec3 vO,vN,vP;void main(){vO=position;vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
 const FLAT = `varying vec2 vU;void main(){vU=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
+import { createDisc, growSeeds, DISC, DISC_TILT } from './cast.js';
 export const FLOOR = -2.7;
 const HEAD = `varying vec3 vO,vN,vP;uniform float uT,uAct;uniform vec3 uSun,cBg,cSol,cOn,cOff,cLine;uniform vec4 uBody[NB],uStars[NS];uniform vec3 uStarC[NS],uBodyC[NB];float sil(vec3 c){return step(c.r,c.b);}
 uniform float uActs[NB],uIs[NB],uPow;uniform int uMe;
@@ -149,7 +150,7 @@ const swap = (f, a, b) => { if (!f.includes(a)) throw new Error('줄무늬 자�
 const BODY = { 유리: HIT(GLASS_BODY), 모형: HIT(MODEL_BODY), 도면: HIT(PRINT_BODY) };
 const BAND = { 유리: swap(BODY.유리, 'float n=fbm(q*vec3(1.7,3.1,1.7)+w*1.7+uSeed);', 'float n=.44+.20*sin(q.y*12.+w.x*1.1);'), 모형: swap(BODY.모형, 'smoothstep(.455,.462,ln)', 'mod(L0,2.)'), 도면: swap(BODY.도면, 'float g=max(a,max(m1,m2));', 'float g=a;') };
 
-export function createStyle(name, { scene, bodies, orbits, shared, NB, NS, far }) {
+export function createStyle(name, { scene, bodies, orbits, paths = [], shared, NB, NS, far }) {
   const defines = { NB, NS, FAR: far.toFixed(5) };   // FAR: 성계가 넓어진 만큼 바닥이 멀리까지 보이게
   const pal = window.스타일색[name], col = h => ({ value: new THREE.Color(h) });
   const base = { ...shared, cBg: col(pal.배경), cSol: col(pal.솔), cOn: col(pal.활성), cOff: col(pal.비활성), cLine: col(pal.궤도) };
@@ -162,6 +163,21 @@ export function createStyle(name, { scene, bodies, orbits, shared, NB, NS, far }
   const lent = b => ({ uLent: b.fake.u.uP, cLent: { value: tone[b.from.hue] }, uSun: { value: b.from.g.position } });
   const satPos = (b, j, t, m) => { const a = t * (0.8 - j * 0.08) + j * 1.9, o = b.r * (1.4 + j * 0.16), k = 0.25 + (j % 3) * 0.2 - 0.2; m.position.set(Math.cos(a) * o, Math.sin(a) * o * Math.sin(k), Math.sin(a) * o * Math.cos(k)); };
   const add = (b, group, tick) => { b.g.add(group); skins.push({ b, group, tick }); };
+
+  /* 별도 궤도. 모형은 휘어진 황동 줄, 나머지는 선 */
+  paths.forEach(({ pts }) => { if (name === '모형') { env.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.slice(0, 720).filter((_, i) => i % 5 === 0), true), 700, 0.035, 8, true), mat(BRASS))); return; }
+    const P = name === '도면' ? pts.slice(0, 720).flatMap((p, i) => i % 3 === 2 ? [] : [p, pts[i + 1]]) : pts, m = new THREE.LineBasicMaterial({ color: name === '도면' ? pal.활성 : pal.궤도, transparent: true, opacity: name === '도면' ? 0.55 : 1, depthWrite: false }); env.add(new (name === '도면' ? THREE.LineSegments : THREE.Line)(new THREE.BufferGeometry().setFromPoints(P), m)); });
+  /* 원반: 유리는 빛나는 먼지, 모형은 종이 고리와 황동 테, 도면은 동심원 */
+  const annul = (r, a, b) => new THREE.RingGeometry(a / 4.7 * DISC * r, b / 4.7 * DISC * r, 128, 1).rotateX(-Math.PI / 2), discOf = b => {
+    if (!b.disc) return null; if (name === '유리') return createDisc({ r: b.r, uT: shared.uT, tint: tone[b.hue], at: b.g.position });
+    const g = new THREE.Group(), seedM = name === '모형' ? mat(BRASS) : new THREE.MeshBasicMaterial({ color: pal.활성 }); g.rotation.set(DISC_TILT, 0, -DISC_TILT * 0.6);
+    [[1.8, 2.42], [2.82, 3.35], [3.75, 4.6]].forEach(([p, q], j) => {
+      if (name === '모형') { const c = tone[b.hue].clone().lerp(new THREE.Color('#ffffff'), 0.35 + j * 0.22); g.add(new THREE.Mesh(annul(b.r, p, q), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }))); [p, q].forEach(k => g.add(new THREE.Mesh(new THREE.TorusGeometry(k / 4.7 * DISC * b.r, 0.014, 8, 128).rotateX(Math.PI / 2), seedM))); }
+      else for (let k = p; k <= q + 0.01; k += (q - p) / (j + 1.999)) { const R = k / 4.7 * DISC * b.r; g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 128 }, (_, i) => new THREE.Vector3(Math.cos(i / 64 * Math.PI) * R, 0, Math.sin(i / 64 * Math.PI) * R))), new THREE.LineBasicMaterial({ color: tone[b.hue], transparent: true, opacity: 0.8 }))); }
+    });
+    const seeds = [0, 1, 2].map(() => { const q = new THREE.Mesh(sph, seedM); g.add(q); return q; }); return { g, tick: t => growSeeds(seeds, b.r, t) };
+  };
+  bodies.forEach(b => { const d = discOf(b); if (d) add(b, d.g, (dt, t) => d.tick(t)); });
 
   if (name === '유리') {
     const f = new THREE.Mesh(plane, mat(GLASS_FLOOR)); f.position.y = FLOOR; env.add(f);
@@ -185,7 +201,7 @@ export function createStyle(name, { scene, bodies, orbits, shared, NB, NS, far }
       const s = new THREE.Mesh(rod, brass); s.scale.set(0.17, 0.09, 0.17); s.position.y = FLOOR + 0.045; g.add(s);
       let halo; if (b.star) { halo = new THREE.Mesh(quad, flat(MODEL_HALO, { ...own(b), uPow: { value: b.pow } })); halo.scale.setScalar(b.r * 3.6); g.add(halo); }
       const beads = b.sats.map(() => { const q = new THREE.Mesh(sph, brass); q.scale.setScalar(0.09); g.add(q); return q; });
-      add(b, g, (dt, t, cam) => { if (!b.star) m.rotation.y += dt * (0.01 + 0.12 * b.u.uAct.value); if (halo) halo.quaternion.copy(cam.quaternion); beads.forEach((q, j) => satPos(b, j, t, q)); });
+      add(b, g, (dt, t, cam) => { if (!b.star) m.rotation.y += dt * (0.01 + 0.12 * b.u.uAct.value); if (halo) halo.quaternion.copy(cam.quaternion); beads.forEach((q, j) => satPos(b, j, t, q)); if (b.path) { const y = b.g.position.y, H = h + y; r.scale.y = H; r.position.y = -b.r * 0.97 - H / 2; s.position.y = FLOOR + 0.045 - y; } });
     });
   }
   if (name === '도면') {

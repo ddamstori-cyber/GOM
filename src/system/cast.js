@@ -28,3 +28,24 @@ void main(){vec3 o=normalize(vO),N=normalize(vN),V=normalize(cameraPosition-vP);
   float I=uSunI*P*sh/(1.+dl*dl*uFall),d=dot(N,L);c+=base*uLitC[k]*I*1.25*max(d,0.)*smoothstep(-.02,.30,d)+I*vec3(.52,.68,.88)*pow(f1,3.4)*.5*smoothstep(-.25,.7,d)*uAct;}
  c+=base*(.055+.16*nv)+uOn*pow(f1,3.)*.20*uAct;gl_FragColor=vec4(c*uA,1.);}`;
 export const BANDS_VERT = `varying vec3 vO,vN,vP;void main(){vO=normalize(position);vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
+
+/* ---------- 원반 ---------- */
+/* 개척형 빌더: 별 둘레의 납작한 원반. 안쪽이 빨리 돌고, 빈 고리에서 작은 천체가 자란다. 원반의 반지름은 별의 세 배 */
+export const DISC = 3, DISC_TILT = 0.2;
+const DISC_VERT = `varying vec2 vU;varying vec3 vP;void main(){vU=position.xz;vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
+const DISC_FRAG = `varying vec2 vU;varying vec3 vP;uniform float uT;uniform vec3 uTint;${NOISE}
+float dust(float r,float a,float tt){float k=a-tt*2.1*pow(r,-1.5);vec2 d=vec2(cos(k),sin(k));return fbm(vec3(d*r*2.3,r*3.1))*.62+fbm(vec3(d*r*6.5,r*9.+3.))*.38;}
+void main(){vec2 p=vU*4.7;float r=length(p),a=atan(p.y,p.x);if(r>4.7)discard;float T=16.,x=uT/T,f0=fract(x),f1=fract(x+.5);float n=mix(dust(r,a,(f0-.5)*T+3.),dust(r,a,(f1-.5)*T+9.),abs(f0*2.-1.));
+ float g=1.-.93*exp(-pow((r-2.62)*5.6,2.))-.90*exp(-pow((r-3.55)*6.,2.)),e=smoothstep(1.62,1.95,r)*smoothstep(4.65,3.9,r),den=clamp(g,0.,1.)*e*(.30+1.15*smoothstep(.28,.72,n));
+ vec3 c=mix(vec3(.30,.31,.35),uTint,.42)*(2.6/(.4+r*r*.36))*(.45+n*.9)+uTint*exp(-(r-1.6)*2.6)*.7;gl_FragColor=vec4(c,clamp(den,0.,1.)*.92);}`;
+const SEED_FRAG = `varying vec3 vO,vN,vP;uniform vec3 uTint,uAt;void main(){float d=max(dot(normalize(vN),normalize(uAt-vP)),0.);gl_FragColor=vec4(vec3(.26,.28,.32)*(.16+1.5*d)*mix(vec3(1.),uTint,.5),1.);}`;
+/* 빈 고리에서 천체가 자라는 모습. 다 자라면 사라지고 다시 시작한다 */
+export function growSeeds(list, r, t) {
+  list.forEach((m, j) => { const [R, a0, o] = [[2.62, 0.4, 0], [3.55, 2.6, 0.45], [2.62, 3.7, 0.7]][j], q = R / 4.7 * DISC * r, a = a0 + t * 0.735 * Math.pow(R, -1.5), g = (t / 26 + o) % 1, s = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }, z = s(g / 0.7) * (1 - s((g - 0.94) / 0.06)); m.position.set(Math.cos(a) * q, 0, -Math.sin(a) * q); m.scale.setScalar(r * (0.015 + 0.125 * z)); m.visible = z > 0.02; });
+}
+export function createDisc({ r, uT, tint, at }) {
+  const g = new THREE.Group(), u = { uT, uTint: { value: tint }, uAt: { value: at } }, sph = new THREE.SphereGeometry(1, 24, 16); g.rotation.set(DISC_TILT, 0, -DISC_TILT * 0.6);
+  const d = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ vertexShader: DISC_VERT, fragmentShader: DISC_FRAG, uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide })); d.scale.setScalar(DISC * r); d.renderOrder = 1; g.add(d);
+  const m = new THREE.ShaderMaterial({ vertexShader: BANDS_VERT, fragmentShader: SEED_FRAG, uniforms: u }), seeds = [0, 1, 2].map(() => { const q = new THREE.Mesh(sph, m); g.add(q); return q; });
+  return { g, tick: t => growSeeds(seeds, r, t) };
+}
